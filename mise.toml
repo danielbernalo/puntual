@@ -1,0 +1,4 @@
+[tools]
+rust = { version = "stable", components = "clippy,rustfmt" }
+node = "24"
+pnpm = "11"

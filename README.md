@@ -1,0 +1,73 @@
+# Puntual
+
+Desktop app (Linux, macOS, Windows) that clocks you in and out of **Woffu** at the
+theoretical schedule your company defines, with a few minutes of natural variation.
+It skips weekends, holidays, vacations and absences from your Woffu calendar, and
+notifies you when today's or the previous working day's sign is missing.
+
+> **Status:** early development. Not usable yet.
+
+## Disclaimer
+
+- Puntual is **unofficial** and **not affiliated with Woffu**. It uses Woffu's private
+  web API, which can change at any time and whose use may conflict with Woffu's terms.
+- In Spain, working-time records (Real Decreto-ley 8/2019) must reflect the hours you
+  actually work. **You are responsible for signing only hours you really work.** Puntual
+  is an assistant that saves you from forgetting to sign; it is not a replacement for
+  working those hours.
+- Use it at your own risk. See the [LICENSE](LICENSE).
+
+## How it works
+
+1. Reads your **theoretical schedule** from Woffu (for example `08:00–14:00` and
+   `15:00–17:00`).
+2. Reads your **calendar**: weekends, holidays, approved vacations and absences are
+   non-working days. If the calendar can't be read, the day is treated as non-working.
+3. Plans each IN/OUT with a small deterministic offset (by default IN 6 minutes early to
+   1 late, OUT up to 8 late). A worked block is never shorter than the theoretical one.
+4. Signs at the planned time. Woffu signs are a toggle, so Puntual always reads the current
+   state first, posts once, and verifies the sign was registered.
+5. If your computer was off or asleep at the planned time, Puntual **does not sign a past
+   time on its own**: it notifies you and lets you decide.
+
+## Architecture
+
+Tauri v2 app with a hexagonal Rust core and a React UI.
+
+```
+src-tauri/src/
+  domain/        pure rules: schedule, day status, planner, decisions (unit tested)
+  application/   use cases (sync calendar, plan day, sign, detect missed signs)
+  ports/         traits for the time-tracking provider, notifier, credentials, clock
+  adapters/      Woffu HTTP client, OS keychain, SQLite log, Tauri notifications
+src/             React + TypeScript + Tailwind CSS v4 + shadcn/ui
+```
+
+## Development
+
+Toolchain versions are pinned in [`mise.toml`](mise.toml) (Rust stable, Node 24, pnpm 11).
+
+```sh
+mise install
+pnpm install
+pnpm tauri dev        # run the app
+pnpm test             # frontend tests (Vitest)
+cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
+```
+
+Linux also needs the Tauri system libraries (`webkit2gtk-4.1`, `libayatana-appindicator3`,
+`librsvg2`). See the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+
+## Credits
+
+The Woffu API knowledge and several design ideas (deterministic jitter, verify-after-sign,
+the doctor checklist) come from these MIT-licensed projects:
+[woffux](https://github.com/ngavilan-dogfy/woffux),
+[toffu](https://github.com/Madh93/toffu),
+[woffu-client](https://github.com/ProtossGP32/woffu-client),
+[mcp-woffu-server](https://github.com/iflorit/mcp-woffu-server) and
+[woffu-mcp](https://github.com/devidbarreiro/woffu-mcp).
+
+## License
+
+[MIT](LICENSE)

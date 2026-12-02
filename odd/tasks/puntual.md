@@ -1,0 +1,42 @@
+# puntual — desktop auto clock-in/out for Woffu
+
+Objective: open-source Tauri v2 desktop app (Linux/macOS/Windows) that signs Woffu IN/OUT at the company's theoretical schedule ± jitter, skips non-working days, and notifies missing signs.
+Branch: `main` (new repo, initial scaffold) then `feat/*`. Delivery: ask-on-risk. Runners: `cargo test` (Rust core), `pnpm vitest` (UI).
+Plan: `~/.claude/plans/vamos-a-crear-un-agile-creek-of-3f727523-2cf0-405c-acec-8ac07e8cc9c1.md`.
+
+## Specs
+
+- S1: "crear una app que sea capaz de trackear en hora la entrada y salida del usuario" — sign IN/OUT automatically in Woffu.
+- S2: "segun su calendario si tiene algun dia feriado, o si esta de vacaciones no debera hacer trackers" — skip weekends, holidays, vacations, absences from the Woffu calendar. Missing calendar data ⇒ not working (assumption: safe default).
+- S3: "quiero que sea una app de escritorio, para linux, mac, windows" — Tauri v2, Rust core + React/TS UI.
+- S4: "notifique si no ha podido hacer la entrada o salida del dia en curso, o el anterior" — OS notification for missing signs today and previous working day.
+- S5: "el horario teorico que pone el centro ese horario es el que debemos marcar, con unos +- minutos de diferencia" — plan signs from Woffu's theoretical schedule (e.g. 08:00–14:00, 15:00–17:00) with deterministic jitter; worked block never shorter than planned.
+- S6: Catch-up decision (user choice "Notificar y preguntar"): if the PC was off/asleep at the scheduled time, never sign a past time blindly; create a pending decision (sign now / register theoretical / ignore) + notification.
+- S7: UI = tray popover style "A", palette "Azul Woffu familiar" (#2563EB accent, #4CAF7D progress), Tailwind v4 + shadcn/ui ("shadcn/ui + Tailwind v4").
+- S8: "repositorio publico open source" — MIT license, README with unofficial/legal disclaimer. Public repo creation and push only after explicit user confirmation.
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|---|---|---|---|---|
+| T0 | S1,S2,S5 | inline | blocked: needs user Woffu credentials (read-only spike) | — |
+| T1 | S3,S8 | inline | done (uncommitted: git identity unset) | pnpm test 1 passed; pnpm build ok; cargo fmt/clippy clean |
+| T2a | S2,S4,S5,S6 | inline (TDD) | done: domain (schedule, day_status, planner, decision) | RED 23 failed → GREEN 23 passed |
+| T2b | S1,S4,S6 | inline (TDD) | pending: ports + application use cases with fake provider | — |
+| T3 | S1,S2,S5 | inline | pending (needs T0 fixtures) | — |
+| T4 | S4,S6 | inline | pending | — |
+| T5 | S7 | inline | pending | — |
+| T6 | S3 | inline | pending | — |
+| T7 | S6 | inline | pending (experimental) | — |
+
+T0 spike CLI · T1 scaffold/CI/license/README · T2 domain+application · T3 Woffu adapter · T4 scheduler/tray/notifications · T5 UI screens · T6 release workflow · T7 retroactive sign.
+
+## Log
+
+- L1 (2026-12-02, user, verbatim): "vamos a crear un repositorio publico open source, la idea es crear una app que sea capaz de trackear en hora la entrada y salida del usuario, tambien es importante tener en cuenta que segun su calendario si tiene algun dia feriado, o si esta de vacaciones no debera hacer trackers, puedes revisar la pagina se llama woffu https://woffu.com/es/ y busca en github colaboraciones parecidas a personas con woffu y copiate lo que sirva , e implementamos la nuestra asi como te dije, te paso captura de la [Image #1] [Image #2] quiero que sea una app de escritorio, para linux, mac, windows, notifique si no ha podido hacer la entrada o salida del dia en curso, o el anterior, fijate que en las imagenes tenemos el horario teorico que pone el centro ese horario es el que debemos marcar, con unos +- minutos de diferencia. hazte un plan, explicame la arquitectura, lenguaje, y todo lo demas"
+- L2 (2026-12-02, user, verbatim): "pasame tambien el diseno de las pantallas, que vaya a tener pasame 3 tipos y decidimos color" → chose A (tray popover) + "Azul Woffu familiar".
+- L3 (2026-12-02, user, verbatim): "puedes utilizar gluestack-ui con tailwincss no" → verified gluestack is React Native-first (NativeWind + react-native-web, Next.js/Expo only); user chose "shadcn/ui + Tailwind v4".
+- L4: Plan approved. Repo created at `~/Datos/workspaces/github/puntual` (git init, branch main). Rust toolchain absent on host; pinning rust/node/pnpm via project `mise.toml`.
+- L5 (2026-12-02, user): app/repo name "Puntual" (binary/crate `puntual`); avoids the Woffu trademark. Directory renamed from working name fichador.
+- L6 (2026-12-02): T1 scaffold done — create-tauri-app react-ts, Tailwind v4 + shadcn/ui (radix-nova preset, brand tokens, system font), Vitest, MIT LICENSE, README with disclaimer and MIT credits, CI (fmt/clippy/test on 3 OS + frontend). Toolchain pinned in mise.toml.
+- L7 (2026-12-02): T2a domain via TDD — RED: 23 failed (todo!), GREEN: 23 passed. Decisions: vacation detected by absence name ("vacacion"/"vacation"); contiguous slots merged; jitter at second granularity, triangular distribution, splitmix64 over seed+date; signs_done count drives next action (Woffu toggle). Next: T2b ports + application, then T0 spike needs user's Woffu credentials.
