@@ -69,8 +69,10 @@ everything below is on `main`.
   failed: Puntual reads the signs back, reports the sign as registered when it
   shows up, and otherwise marks it as unconfirmed. It is never sent again
   automatically.
-- "Sign now" outside today's plan (for example on a non-working day) now
-  tells you when the sign could not be confirmed.
+- "Sign now" always tells you when the sign could not be confirmed or the
+  session has expired, even when Puntual had already told you about that sign
+  or that session. Outside today's plan (for example on a non-working day) an
+  unconfirmed sign now also becomes a pending decision.
 - A Woffu login that is not finished within 15 minutes now reports a timeout
   instead of closing the window silently, and a keychain that cannot be read is
   reported as such instead of looking like you are signed out.

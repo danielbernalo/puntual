@@ -562,10 +562,7 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 ResolveOutcome::Signed
             }
             Posted::Unconfirmed => {
-                let note = format!(
-                    "Fichaje enviado a las {} sin confirmar. Compruébalo en Woffu.",
-                    now.format("%H:%M")
-                );
+                let note = unconfirmed_note(now);
                 self.update(now, |state| state.flag_unconfirmed(sign, now, Some(note)));
                 ResolveOutcome::Unconfirmed
             }
@@ -602,8 +599,14 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
         let settings = self.settings();
         let plan_settings = self.plan_settings(&settings);
         let today = now.date();
-        let failed = |error: ProviderError| SignNowOutcome::Failed {
-            error: self.provider_failed(&error, now),
+        // A click always gets an answer, even when the session expiry was
+        // already notified by a scheduled cycle.
+        let failed = |error: ProviderError| {
+            let (error, notified) = self.provider_failed_notifying(&error, now);
+            if error == ErrorKind::SessionExpired && !notified {
+                self.notify(SESSION_EXPIRED_MESSAGE);
+            }
+            SignNowOutcome::Failed { error }
         };
         let (plan, signs_done) = match read_day(provider, today, &plan_settings).await {
             Ok(DayView::Working { plan, signs_done }) => (plan, signs_done),
@@ -619,28 +622,36 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
         } else {
             SignKind::Out
         };
-        let sign = plan
+        let planned = plan
             .get(signs_done)
             .map(|p| SignRef::new(today, signs_done, p));
         if settings.dry_run {
-            self.would_sign(kind, now, now, sign);
+            self.would_sign(kind, now, now, planned);
             return SignNowOutcome::WouldSign { kind };
         }
+        // Outside today's plan (a non-working day, or after the last planned
+        // sign) the sign is tracked as made now, so an unconfirmed outcome
+        // still becomes a pending decision.
+        let sign = planned.unwrap_or(SignRef {
+            date: today,
+            index: signs_done,
+            kind,
+            theoretical: now,
+            planned: now,
+        });
         match self
-            .post(provider, now, &plan_settings, kind, sign, signs_done)
+            .post(provider, now, &plan_settings, kind, Some(sign), signs_done)
             .await
         {
             Posted::Confirmed => {
-                if let Some(sign) = sign {
-                    self.update(now, |state| state.remove_decision(&sign.id()));
-                }
+                self.update(now, |state| state.remove_decision(&sign.id()));
                 SignNowOutcome::Signed { kind, at: now }
             }
             Posted::Unconfirmed => {
-                match sign {
-                    Some(sign) => self.flag_unconfirmed(sign, now, None),
-                    // Not in today's plan, so there is no decision to raise.
-                    None => self.notify(&unconfirmed_message(kind, now)),
+                // An existing decision is not notified again by itself, but
+                // the user just clicked and must hear about this outcome.
+                if !self.flag_unconfirmed(sign, now, Some(unconfirmed_note(now))) {
+                    self.notify(&unconfirmed_message(kind, now));
                 }
                 SignNowOutcome::Unconfirmed { kind }
             }
@@ -827,19 +838,33 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
         added
     }
 
-    fn flag_unconfirmed(&self, sign: SignRef, now: NaiveDateTime, note: Option<String>) {
-        if self.update(now, |state| state.flag_unconfirmed(sign, now, note)) {
+    /// Makes sure the user has an unconfirmed decision for `sign`. Returns
+    /// `true` when it is new and was notified.
+    fn flag_unconfirmed(&self, sign: SignRef, now: NaiveDateTime, note: Option<String>) -> bool {
+        let added = self.update(now, |state| state.flag_unconfirmed(sign, now, note));
+        if added {
             self.notify(&decision_message(
                 sign,
                 DecisionReason::Unconfirmed,
                 now.date(),
             ));
         }
+        added
     }
 
     /// Records a provider failure. An expired session is notified once until a
     /// call succeeds again; other failures are only reported.
     fn provider_failed(&self, error: &ProviderError, now: NaiveDateTime) -> ErrorKind {
+        self.provider_failed_notifying(error, now).0
+    }
+
+    /// [`Self::provider_failed`], also telling whether the session expiry was
+    /// notified by this call.
+    fn provider_failed_notifying(
+        &self,
+        error: &ProviderError,
+        now: NaiveDateTime,
+    ) -> (ErrorKind, bool) {
         let kind = ErrorKind::of(error);
         {
             let mut view = self.lock_view();
@@ -857,8 +882,9 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
             if first {
                 self.notify(SESSION_EXPIRED_MESSAGE);
             }
+            return (kind, first);
         }
-        kind
+        (kind, false)
     }
 
     fn provider_ok(&self, now: NaiveDateTime) {
@@ -977,6 +1003,14 @@ fn unconfirmed_message(kind: SignKind, time: NaiveDateTime) -> String {
         "No se ha podido confirmar {} de las {}. Compruébalo en Woffu antes de volver a fichar.",
         article_label(kind),
         time.format("%H:%M")
+    )
+}
+
+/// Decision note after a sign POST at `now` that could not be confirmed.
+fn unconfirmed_note(now: NaiveDateTime) -> String {
+    format!(
+        "Fichaje enviado a las {} sin confirmar. Compruébalo en Woffu.",
+        now.format("%H:%M")
     )
 }
 
@@ -1862,7 +1896,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_sign_outside_the_plan_that_is_not_confirmed_is_notified() {
+    async fn manual_sign_outside_the_plan_that_is_not_confirmed_becomes_a_decision() {
         let engine = live();
         // No calendar: a non-working day, so the sign is not in any plan.
         let mut provider = FakeProvider::new(Vec::new(), at(7, 40));
@@ -1879,7 +1913,77 @@ mod tests {
                 "No se ha podido confirmar la entrada de las 07:40. Compruébalo en Woffu antes de volver a fichar."
             ]
         );
-        assert!(saved(&engine).pending.is_empty());
+        let state = saved(&engine);
+        let manual = "2026-12-02T07:40-in";
+        let decision = state.decision(manual).expect("a pending decision");
+        assert_eq!(decision.reason, DecisionReason::Unconfirmed);
+        assert_eq!((decision.sign.index, decision.sign.kind), (0, SignKind::In));
+        assert_eq!(
+            decision.note.as_deref(),
+            Some("Fichaje enviado a las 07:40 sin confirmar. Compruébalo en Woffu.")
+        );
+        assert_eq!(
+            state.attempt(manual).unwrap().outcome,
+            AttemptOutcome::Unconfirmed
+        );
+        assert_eq!(engine.snapshot().pending_count, 1);
+    }
+
+    #[tokio::test]
+    async fn manual_sign_not_confirmed_on_a_sign_with_a_decision_is_still_notified() {
+        let mut decided = state(false);
+        let entry = SignRef::new(
+            d(2),
+            0,
+            &PlannedSign {
+                kind: SignKind::In,
+                theoretical: at(8, 0),
+                planned: at(8, 0),
+            },
+        );
+        decided.raise_decision(entry, DecisionReason::CatchUp, at(8, 30));
+        let engine = engine_with(decided);
+        let mut provider = working_days(at(8, 31));
+        provider.drop_signs = true;
+        provider.sign_error = Some(network());
+
+        assert_eq!(
+            engine.sign_now(&provider, at(8, 31)).await,
+            SignNowOutcome::Unconfirmed { kind: SignKind::In }
+        );
+        assert_eq!(
+            engine.notifier().bodies(),
+            [
+                "No se ha podido confirmar la entrada de las 08:31. Compruébalo en Woffu antes de volver a fichar."
+            ]
+        );
+        let decision = saved(&engine).decision(&entry_id()).cloned().unwrap();
+        assert_eq!(decision.reason, DecisionReason::Unconfirmed);
+        assert_eq!(
+            decision.note.as_deref(),
+            Some("Fichaje enviado a las 08:31 sin confirmar. Compruébalo en Woffu.")
+        );
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn every_manual_sign_with_an_expired_session_is_answered() {
+        let engine = live();
+        let provider = working_days(at(7, 40));
+        provider.fail_reads(Some(ProviderError::Unauthorized));
+        let expired = SignNowOutcome::Failed {
+            error: ErrorKind::SessionExpired,
+        };
+        assert_eq!(engine.sign_now(&provider, at(7, 40)).await, expired);
+        // A scheduled cycle does not repeat the notice...
+        engine.cycle(&provider, at(7, 41)).await;
+        // ...but a click on "Fichar ahora" always gets an answer.
+        assert_eq!(engine.sign_now(&provider, at(7, 42)).await, expired);
+        assert_eq!(
+            engine.notifier().bodies(),
+            [SESSION_EXPIRED_MESSAGE, SESSION_EXPIRED_MESSAGE]
+        );
+        assert_eq!(provider.sign_calls(), 0);
     }
 
     #[tokio::test]
