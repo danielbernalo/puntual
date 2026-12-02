@@ -1,0 +1,67 @@
+name: Proposal
+description: Argue for a change to how Puntual behaves
+labels: ["type:feature", "status:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A good proposal is mostly about the problem. If the problem is clear
+        and real, the solution is usually easy to argue about, and sometimes
+        turns out to be something nobody had thought of.
+
+        Do not include tokens, `woffu-dump/` output, or personal or company
+        data. Describe Woffu responses in words or with anonymized examples.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: >
+        What are you trying to do, and what stops you today? Describe the
+        situation, not the feature you have in mind.
+      placeholder: >
+        At the end of the day I want to know which signs Puntual made without
+        opening Woffu, but today I have to check it there by hand.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: What should happen instead, concretely enough to disagree with.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you considered and rejected
+      description: >
+        Existing settings, Woffu's own features, other tools, a different shape
+        of the same idea. This is the most useful section in the form: it stops
+        a discussion from re-treading ground you already covered.
+    validations:
+      required: true
+
+  - type: textarea
+    id: cost
+    attributes:
+      label: What it might cost
+      description: >
+        Optional, and valued. Who might not want this? What could it break?
+        Does it need a Woffu endpoint Puntual does not use yet? A proposal that
+        names its own downside gets taken more seriously, not less.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: >
+            I have read the [Disclaimer](https://github.com/danielbernalo/puntual#disclaimer)
+            in the README, and this proposal does not ask Puntual to record
+            hours that were not actually worked
+          required: true

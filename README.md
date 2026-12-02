@@ -58,6 +58,17 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 Linux also needs the Tauri system libraries (`webkit2gtk-4.1`, `libayatana-appindicator3`,
 `librsvg2`). See the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
+## Contributing
+
+Bug reports, proposals and pull requests are welcome. Open an issue before any
+non-trivial change, and never paste Woffu tokens or personal data in public.
+
+- [Contributing guide](CONTRIBUTING.md): the issue → branch → pull request flow,
+  checks, architecture and privacy rules.
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md): report vulnerabilities privately.
+- [Changelog](CHANGELOG.md)
+
 ## Credits
 
 The Woffu API knowledge and several design ideas (deterministic jitter, verify-after-sign,

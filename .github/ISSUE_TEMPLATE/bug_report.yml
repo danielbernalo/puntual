@@ -1,0 +1,111 @@
+name: Bug report
+description: Something behaves differently than documented
+labels: ["type:bug", "status:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Most Puntual bugs depend on three things: the operating system, the
+        exact version, and how you log in to Woffu. With those, a maintainer can
+        usually reproduce the problem; without them, they are guessing.
+
+        **Security problems do not belong here.** Report them privately, as
+        described in [SECURITY.md](https://github.com/danielbernalo/puntual/blob/main/SECURITY.md).
+
+        **Never paste** your `woffu.token` or other cookies, `woffu-dump/`
+        output, raw Woffu responses, employee or company ids, names, email
+        addresses, or your company's Woffu host. Replace them with placeholders
+        such as `acme.woffu.com` and `1000001`.
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, in order.
+      placeholder: |
+        1. Logged in with Microsoft sign-in
+        2. Left Puntual running over a working day with a split shift
+        3. Opened the app after the afternoon block
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected Puntual to do.
+      placeholder: Two signs at the start and end of the day, and no notification.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What Puntual did instead. Include any error message, with personal data removed.
+      placeholder: Only the morning sign was registered, and no notification appeared.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      description: Distribution and desktop environment on Linux.
+      placeholder: "Ubuntu 24.04 (GNOME, Wayland) / macOS 15.2 / Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Puntual version or commit
+      description: The release version, or the commit hash if you built from source (`git rev-parse --short HEAD`).
+      placeholder: "0.1.0 or 131256d"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: login
+    attributes:
+      label: How you log in to Woffu
+      options:
+        - Email and password
+        - Microsoft sign-in (SSO)
+        - Other single sign-on
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        Optional. Paste the relevant terminal output, after removing tokens,
+        cookies, ids, names, email addresses and your company's Woffu host.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: >
+            This report contains no Woffu tokens or cookies, no `woffu-dump/`
+            output, and no personal or company data (ids, names, email
+            addresses, company name or Woffu host).
+          required: true
