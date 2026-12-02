@@ -21,12 +21,13 @@ Plan: `~/.claude/plans/vamos-a-crear-un-agile-creek-of-3f727523-2cf0-405c-acec-8
 
 | ID | Specs | Route | Status | Evidence |
 |---|---|---|---|---|
-| T0 | S1,S2,S5,S9 | inline | spike ready (`cargo run --example woffu_dump`); waiting for user to run it with WOFFU_TOKEN + WOFFU_HOST | builds; rejects non-woffu host |
+| T0 | S1,S2,S5,S9 | inline | done: user ran spike; findings L11; fixtures 4b7dfe9 | commits a23ba81, 4442995 |
 | T1 | S3,S8 | inline | done, commit 78b6588 | pnpm test 1 passed; pnpm build ok; cargo fmt/clippy clean |
 | T2a | S2,S4,S5,S6 | inline (TDD) | done, commit 50256c4 (assess: medium, under_budget) | RED 23 failed → GREEN 23 passed |
-| T2b | S1,S4,S6 | inline (TDD) | done (ports + tick + detect_missed) | RED 12 failed → GREEN 35 passed; clippy clean |
-| T3 | S1,S2,S5 | inline | pending (needs T0 fixtures) | — |
-| T4 | S4,S6 | inline | pending | — |
+| T2b | S1,S4,S6 | inline (TDD) | done, commit 2adc6d2 | RED 12 failed → GREEN 35 passed; clippy clean |
+| T3 | S1,S2,S5,S10 | delegated (writer trigger: parallel unit with T3b, disjoint surfaces, worktree) | done, commits 6728905 + 7e7c6f2 | RED 16 failed → GREEN 17 client tests; review lenses: 0 confirmed |
+| T3b | S9 | delegated (writer trigger: parallel unit with T3; Risk: item 2 credentials) | done, commits c3e8247 + 2bff0e1 + 7e7c6f2; native review approved + acknowledged (lineage review-3ff691b2e4a012cf, authority burned) | RED 17 failed → GREEN; 1 medium confirmed+fixed (Windows keychain size) |
+| T4 | S4,S6 | pending — must handle review advisories: sign POST timeout is ambiguous (re-read signs before any retry/decision), login timeout emits no event, session_status swallows keychain errors, calendar has no upper bound | — |
 | T5 | S7 | inline | pending | — |
 | T6 | S3 | inline | pending | — |
 | T7 | S6 | inline | pending (experimental) | — |
@@ -47,3 +48,7 @@ T0 spike CLI · T1 scaffold/CI/license/README · T2 domain+application · T3 Wof
 - L10 (2026-12-02): S9 added (webview login). T0 spike example written: GET-only dump of users, workday, schedules, workday slots (today/yesterday), workdaylite, calendar-events, signs, signs/slots, diaries/presence; redacts personal keys; output woffu-dump/ (git-ignored). reqwest/base64 are dev-deps until T3.
 - L11 (2026-12-02): T0 spike run by user. Findings: `/api/svc/core/users/{id}/diarysummaries/workday/slots?date=` gives per-date schedule (startTime,endTime1,startTime2,endTime2..4) and signSlots (signType 0 real, 1 placeholder, 2 auto-filled break); `workday.timeSpans` = today split shift; calendar-events Schedule.TimeSlots is merged 08-17 (unusable for breaks); `/schedules` 404; absences use resource keys (`_VacationTypeVacation`, `_VacationTypeOthers`) and AbsencePendingEvents exist; half-day absences exist (AbsenceFractionDay 0.5). Security: users.json carried SecretKey/NIN/Acronym/UserNumber unredacted locally (never printed); local dump re-redacted and spike list widened; short keys now match exactly (the `nin` suffix had redacted `signIn`).
 - L12 (2026-12-02): S10 implemented via TDD (RED 3 → GREEN 38): `DaySchedule::without_breaks`, `PlanSettings.sign_breaks` (default false), `effective_schedule`.
+- L13 (2026-12-02): user enabled ultracode. Shared base committed 4b7dfe9 (WoffuToken JWT parsing TDD RED 4 → GREEN 42; anonymized fixtures; deps reqwest/base64/keyring/wiremock; module stubs with owners). Launched workflow wf_a7d4263f-de0: writers adapter (T3) + login (T3b) in isolated worktrees → 2 review lenses each → refute medium/high → one fix batch. Decision: pending absences count as non-working.
+- L14 (2026-12-02): workflow wf_a7d4263f-de0 done (9 agents). Adapter: 17 wiremock tests, https *.woffu.com allowlist, no redirects, no retry, token/userId never in errors; 0 confirmed findings. Login: pick_session_token, company_host, login_completion, keychain store (keyring v4 set_secret bytes), commands open_woffu_login/session_status/logout, events session-changed/login-failed; 1 medium confirmed + fixed. Parent: cherry-picked onto main (surfaces checked), seam check 79 passed; fixed lows inline (unnamed absence fails closed, async session_status; RED 1 → GREEN 80), wired commands (7e7c6f2). Risk: item 2 (credentials). Native assess with --escalate-item 2 → high, review_due; user granted consent; lenses risk/resilience/reliability.
+- Open (needs live check): real Microsoft OAuth login on 3 OS, sign POST body + timezoneOffset against Woffu, cookie store sharing for logout.
+- L15 (2026-12-02): native review (risk, resilience, reliability) approved; 0 blocking; 7 advisory → T4 follow-ups (R4-sign-timeout-ambiguous-outcome, R4/R3-login-timeout-emits-no-event, R3/R4-session-status-swallows-store-errors, R3-calendar-no-upper-bound, R3-non-utf8-test-weak). Acknowledged; boundary advances to 7e7c6f2. Note: zsh lacks mapfile — run capture loops under bash.
