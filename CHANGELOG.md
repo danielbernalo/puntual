@@ -47,6 +47,11 @@ everything below is on `main`.
 - An expired Woffu session is notified once until Puntual reads Woffu
   successfully again; network errors are reported without notifications.
 - Pause automatic signing for today only.
+- Background scheduler: Puntual checks once a minute, on the minute, and right
+  away after the computer wakes up or after you sign in or out. Missed signs are
+  checked at startup, every hour and after waking up. Notifications are shown
+  as desktop notifications. Settings and decisions are kept in `state.json` in
+  Puntual's data directory.
 - Settings and decisions are saved in a local file, written atomically and
   readable only by you on Linux and macOS. An unreadable file is set aside as
   `.bak` and Puntual starts fresh. Entries older than two weeks are removed.
