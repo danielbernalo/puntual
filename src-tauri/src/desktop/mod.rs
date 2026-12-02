@@ -4,9 +4,11 @@
 //! `domain`; this module only wires them to Tauri.
 
 pub mod autostart;
+pub mod commands;
 pub mod notifier;
 pub mod scheduler;
 pub mod session;
+pub mod settings;
 pub mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};

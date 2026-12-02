@@ -24,7 +24,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             login::open_woffu_login,
             login::session_status,
-            login::logout
+            login::logout,
+            desktop::commands::status_snapshot,
+            desktop::commands::pending_decisions,
+            desktop::commands::resolve_decision,
+            desktop::commands::sign_now,
+            desktop::commands::set_paused_today,
+            desktop::commands::get_settings,
+            desktop::commands::update_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
