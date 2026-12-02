@@ -84,5 +84,9 @@ everything below is on `main`.
   it (for example with a full disk): without that record a restart could send
   the same sign twice. Puntual tells you once and signs again as soon as it can
   save.
+- When Woffu refuses a sign but still answers reads (for example when your
+  company only allows signing from certain networks or devices), Puntual no
+  longer reports an expired session and tries again every minute. The sign
+  becomes a decision for you, notified once, and is not sent again on its own.
 
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main

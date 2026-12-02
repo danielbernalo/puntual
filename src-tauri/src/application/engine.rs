@@ -61,6 +61,8 @@ pub enum ErrorKind {
     Network,
     Unexpected,
     Storage,
+    /// Woffu refused a sign while it still answered reads.
+    SignRejected,
 }
 
 impl ErrorKind {
@@ -93,6 +95,9 @@ pub enum CycleReport {
     Unconfirmed(SignRef),
     /// The next sign already has an automatic attempt: it waits for the user.
     Blocked(SignRef),
+    /// Woffu refused the POST while it answered reads: now a pending
+    /// decision, never posted again automatically.
+    Rejected(SignRef),
     /// Signs whose catch-up window passed: pending decisions.
     AwaitingDecision(Vec<String>),
     SessionExpired,
@@ -180,6 +185,8 @@ pub enum EntryStatus {
     /// Dry run: Puntual notified it would sign.
     DryRun,
     Unconfirmed,
+    /// Woffu refused the sign.
+    Rejected,
     Planned,
 }
 
@@ -253,8 +260,10 @@ pub fn random_seed() -> u64 {
 enum Posted {
     Confirmed,
     Unconfirmed,
-    /// The session was rejected: nothing was registered.
-    Rejected(ProviderError),
+    /// Woffu refused the POST (401/403) right after answering a read with the
+    /// same session: the sign itself is refused, the session is not expired.
+    /// Nothing was registered.
+    Refused,
     /// The attempt could not be saved, so nothing was posted.
     NotSaved,
 }
@@ -396,11 +405,17 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
         let attempted = self.read(|state| {
             state
                 .attempt(&sign.id())
-                .is_some_and(|a| a.outcome != AttemptOutcome::DryRun)
+                .map(|a| a.outcome)
+                .filter(|&outcome| outcome != AttemptOutcome::DryRun)
         });
-        if attempted {
+        if let Some(outcome) = attempted {
             // Posted before and not visible now: never post it again on our own.
-            self.raise(sign, DecisionReason::Unconfirmed, now);
+            let reason = if outcome == AttemptOutcome::Rejected {
+                DecisionReason::Rejected
+            } else {
+                DecisionReason::Unconfirmed
+            };
+            self.raise(sign, reason, now);
             return CycleReport::Blocked(sign);
         }
 
@@ -441,10 +456,10 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                         self.flag_unconfirmed(sign, now, None);
                         CycleReport::Unconfirmed(sign)
                     }
-                    Posted::Rejected(error) => match self.provider_failed(&error, now) {
-                        ErrorKind::SessionExpired => CycleReport::SessionExpired,
-                        _ => CycleReport::Failed(error),
-                    },
+                    Posted::Refused => {
+                        self.raise(sign, DecisionReason::Rejected, now);
+                        CycleReport::Rejected(sign)
+                    }
                     Posted::NotSaved => {
                         self.notify_storage_failed();
                         CycleReport::StorageFailed
@@ -554,9 +569,21 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 self.update(now, |state| state.flag_unconfirmed(sign, now, Some(note)));
                 ResolveOutcome::Unconfirmed
             }
-            Posted::Rejected(error) => ResolveOutcome::Failed {
-                error: self.provider_failed(&error, now),
-            },
+            Posted::Refused => {
+                let note = format!(
+                    "Woffu ha rechazado el fichaje enviado a las {}.",
+                    now.format("%H:%M")
+                );
+                self.update(now, |state| {
+                    if let Some(decision) = state.decision_mut(id) {
+                        decision.reason = DecisionReason::Rejected;
+                        decision.note = Some(note);
+                    }
+                });
+                ResolveOutcome::Failed {
+                    error: ErrorKind::SignRejected,
+                }
+            }
             Posted::NotSaved => ResolveOutcome::Failed {
                 error: ErrorKind::Storage,
             },
@@ -617,7 +644,9 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 }
                 SignNowOutcome::Unconfirmed { kind }
             }
-            Posted::Rejected(error) => failed(error),
+            Posted::Refused => SignNowOutcome::Failed {
+                error: ErrorKind::SignRejected,
+            },
             Posted::NotSaved => SignNowOutcome::Failed {
                 error: ErrorKind::Storage,
             },
@@ -667,6 +696,7 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                                     EntryStatus::DryRun
                                 }
                                 Some(AttemptOutcome::Unconfirmed) => EntryStatus::Unconfirmed,
+                                Some(AttemptOutcome::Rejected) => EntryStatus::Rejected,
                                 _ => EntryStatus::Planned,
                             }
                         };
@@ -681,7 +711,12 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 snapshot.next_sign = snapshot
                     .plan
                     .iter()
-                    .find(|e| matches!(e.status, EntryStatus::Planned | EntryStatus::Unconfirmed))
+                    .find(|e| {
+                        matches!(
+                            e.status,
+                            EntryStatus::Planned | EntryStatus::Unconfirmed | EntryStatus::Rejected
+                        )
+                    })
                     .cloned();
             }
             _ => {}
@@ -715,26 +750,22 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
         sign: Option<SignRef>,
         signs_before: usize,
     ) -> Posted {
-        let previous = match sign {
-            Some(sign) => {
-                let (previous, saved) = self.update_saved(now, |state| {
-                    let previous = state.attempt(&sign.id()).cloned();
-                    state.record_attempt(sign, now, AttemptOutcome::Unconfirmed);
-                    previous
+        if let Some(sign) = sign {
+            let (previous, saved) = self.update_saved(now, |state| {
+                let previous = state.attempt(&sign.id()).cloned();
+                state.record_attempt(sign, now, AttemptOutcome::Unconfirmed);
+                previous
+            });
+            if !saved {
+                // Nothing was posted: the ledger must not claim it was.
+                self.update(now, |state| {
+                    let id = sign.id();
+                    state.attempts.retain(|a| a.id != id);
+                    state.attempts.extend(previous);
                 });
-                if !saved {
-                    // Nothing was posted: the ledger must not claim it was.
-                    self.update(now, |state| {
-                        let id = sign.id();
-                        state.attempts.retain(|a| a.id != id);
-                        state.attempts.extend(previous);
-                    });
-                    return Posted::NotSaved;
-                }
-                Some(previous)
+                return Posted::NotSaved;
             }
-            None => None,
-        };
+        }
         match post_and_verify(provider, now, plan_settings, signs_before).await {
             Ok(SignCheck::Confirmed) => {
                 if let Some(sign) = sign {
@@ -751,15 +782,17 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 Posted::Confirmed
             }
             Err(ProviderError::Unauthorized) => {
-                // Rejected before it was processed: restore the ledger.
+                // Every caller has just read Woffu with this session, so the
+                // refusal is about the sign, not an expired session. Posting
+                // it again would be refused again: keep it out of the
+                // automatic flow.
                 if let Some(sign) = sign {
                     self.update(now, |state| {
-                        let id = sign.id();
-                        state.attempts.retain(|a| a.id != id);
-                        state.attempts.extend(previous.flatten());
+                        state.record_attempt(sign, now, AttemptOutcome::Rejected);
                     });
                 }
-                Posted::Rejected(ProviderError::Unauthorized)
+                self.lock_view().last_error = Some(ErrorKind::SignRejected);
+                Posted::Refused
             }
             Ok(SignCheck::NotVisible | SignCheck::Unknown(_)) | Err(_) => Posted::Unconfirmed,
         }
@@ -955,6 +988,9 @@ fn decision_message(sign: SignRef, reason: DecisionReason, today: NaiveDate) -> 
             "No se ha fichado {what} de las {time}: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer."
         ),
         DecisionReason::Unconfirmed => unconfirmed_message(sign.kind, sign.theoretical),
+        DecisionReason::Rejected => format!(
+            "Woffu ha rechazado {what} de las {time}. Comprueba en Woffu si puedes fichar desde este equipo."
+        ),
         DecisionReason::Missed if sign.date == today => {
             format!("Falta {what} de las {time} de hoy.")
         }
@@ -1248,19 +1284,99 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn rejected_session_on_post_is_not_left_as_an_attempt() {
-        let engine = live();
-        let mut provider = working_days(at(8, 0));
+    const REJECTED_ENTRY: &str = "Woffu ha rechazado la entrada de las 08:00. Comprueba en Woffu si puedes fichar desde este equipo.";
+
+    /// Woffu answers reads but refuses the sign POST (401/403), e.g. signing
+    /// restricted by network or device.
+    fn refusing_signs(now: NaiveDateTime) -> FakeProvider {
+        let mut provider = working_days(now);
         provider.sign_error = Some(ProviderError::Unauthorized);
         provider.drop_signs = true;
-        assert_eq!(
+        provider
+    }
+
+    #[tokio::test]
+    async fn a_sign_refused_while_reads_work_is_a_decision_not_an_expired_session() {
+        let engine = live();
+        let provider = refusing_signs(at(8, 0));
+
+        assert!(matches!(
             engine.cycle(&provider, at(8, 0)).await,
-            CycleReport::SessionExpired
+            CycleReport::Rejected(sign) if sign.id() == entry_id()
+        ));
+        for minute in 1..10 {
+            assert!(matches!(
+                engine.cycle(&provider, at(8, minute)).await,
+                CycleReport::Blocked(_)
+            ));
+        }
+        let restarted = reload(&engine);
+        assert!(matches!(
+            restarted.cycle(&provider, at(8, 10)).await,
+            CycleReport::Blocked(_)
+        ));
+
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(engine.notifier().bodies(), [REJECTED_ENTRY]);
+        assert!(restarted.notifier().sent().is_empty());
+        let state = saved(&restarted);
+        assert_eq!(state.session_expired_at, None);
+        assert_eq!(
+            state.decision(&entry_id()).unwrap().reason,
+            DecisionReason::Rejected
         );
-        assert_eq!(saved(&engine).attempt(&entry_id()), None);
-        assert!(saved(&engine).pending.is_empty());
-        assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Rejected
+        );
+        assert_eq!(restarted.snapshot().plan[0].status, EntryStatus::Rejected);
+    }
+
+    #[tokio::test]
+    async fn a_manual_sign_refused_by_woffu_is_not_a_session_expiry() {
+        let engine = live();
+        let provider = refusing_signs(at(7, 40));
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::Failed {
+                error: ErrorKind::SignRejected
+            }
+        );
+        assert_eq!(saved(&engine).session_expired_at, None);
+        assert!(engine.notifier().sent().is_empty(), "the tray reports it");
+        // The refused entry is never posted automatically afterwards.
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Blocked(_)
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(engine.notifier().bodies(), [REJECTED_ENTRY]);
+    }
+
+    #[tokio::test]
+    async fn resolving_a_decision_that_woffu_refuses_keeps_it_with_a_note() {
+        let engine = live();
+        let provider = refusing_signs(at(9, 30));
+        engine.cycle(&provider, at(9, 30)).await;
+        assert_eq!(engine.notifier().sent().len(), 1, "catch-up decision");
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 31))
+                .await,
+            ResolveOutcome::Failed {
+                error: ErrorKind::SignRejected
+            }
+        );
+        let state = saved(&engine);
+        let decision = state.decision(&entry_id()).unwrap();
+        assert_eq!(decision.reason, DecisionReason::Rejected);
+        assert_eq!(
+            decision.note.as_deref(),
+            Some("Woffu ha rechazado el fichaje enviado a las 09:31.")
+        );
+        assert_eq!(state.session_expired_at, None);
+        assert_eq!(engine.notifier().sent().len(), 1);
+        assert_eq!(provider.sign_calls(), 1);
     }
 
     #[tokio::test]

@@ -95,6 +95,9 @@ pub enum DecisionReason {
     Unconfirmed,
     /// The sign is missing today or on the previous working day.
     Missed,
+    /// Woffu refused the sign POST while it still answered reads (for example
+    /// signing restricted by network or device).
+    Rejected,
 }
 
 /// A sign Puntual will not do on its own: the user decides.
@@ -118,6 +121,9 @@ pub enum AttemptOutcome {
     Unconfirmed,
     /// Dry run: Puntual notified it would sign, and did not post.
     DryRun,
+    /// Woffu refused the POST: never posted again automatically, as it would
+    /// be refused again.
+    Rejected,
 }
 
 /// A sign Puntual posted, or would have posted in dry run.

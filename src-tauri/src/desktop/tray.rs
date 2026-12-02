@@ -80,6 +80,7 @@ fn headline(
             ErrorKind::Network => "Sin conexión con Woffu",
             ErrorKind::Unexpected => "Respuesta inesperada de Woffu",
             ErrorKind::Storage => "No se puede guardar el estado",
+            ErrorKind::SignRejected => "Woffu rechaza los fichajes",
         }),
     };
     if let Some(fixed) = fixed {
@@ -110,6 +111,7 @@ fn headline(
     };
     let prefix = match next.status {
         EntryStatus::Unconfirmed => "Sin confirmar",
+        EntryStatus::Rejected => "Rechazada",
         _ => "Próxima",
     };
     format!("{prefix}: {kind} {}", next.planned.format("%H:%M"))
@@ -127,6 +129,9 @@ pub fn sign_now_message(outcome: SignNowOutcome) -> Option<&'static str> {
                 Some("No se ha podido fichar: Woffu ha respondido de forma inesperada.")
             }
             ErrorKind::Storage => Some("No se ha podido fichar: no se puede guardar el estado."),
+            ErrorKind::SignRejected => Some(
+                "No se ha podido fichar: Woffu ha rechazado el fichaje. Comprueba en Woffu si puedes fichar desde este equipo.",
+            ),
             ErrorKind::SessionExpired => None,
         },
         SignNowOutcome::Signed { .. }
@@ -348,6 +353,8 @@ mod tests {
         let mut snapshot = working();
         snapshot.next_sign = Some(entry(SignKind::Out, 17, 5, EntryStatus::Unconfirmed));
         assert_eq!(text(&snapshot).status, "Sin confirmar: Salida 17:05");
+        snapshot.next_sign = Some(entry(SignKind::Out, 17, 5, EntryStatus::Rejected));
+        assert_eq!(text(&snapshot).status, "Rechazada: Salida 17:05");
         snapshot.next_sign = None;
         assert_eq!(text(&snapshot).status, "Jornada completa");
     }
@@ -394,6 +401,8 @@ mod tests {
         assert_eq!(text(&snapshot).status, "Respuesta inesperada de Woffu");
         snapshot.last_error = Some(ErrorKind::Storage);
         assert_eq!(text(&snapshot).status, "No se puede guardar el estado");
+        snapshot.last_error = Some(ErrorKind::SignRejected);
+        assert_eq!(text(&snapshot).status, "Woffu rechaza los fichajes");
     }
 
     #[test]
@@ -448,6 +457,14 @@ mod tests {
                 error: ErrorKind::Storage
             }),
             Some("No se ha podido fichar: no se puede guardar el estado.")
+        );
+        assert_eq!(
+            sign_now_message(SignNowOutcome::Failed {
+                error: ErrorKind::SignRejected
+            }),
+            Some(
+                "No se ha podido fichar: Woffu ha rechazado el fichaje. Comprueba en Woffu si puedes fichar desde este equipo."
+            )
         );
         // The engine already notified these.
         for outcome in [
