@@ -31,6 +31,10 @@ pub const NOTIFICATION_TITLE: &str = "Puntual";
 /// Body of the notification sent once when the Woffu session expires.
 pub const SESSION_EXPIRED_MESSAGE: &str = "La sesión de Woffu ha caducado. Inicia sesión de nuevo.";
 
+/// Body of the notification sent once when a sign could not be posted because
+/// its attempt could not be saved first.
+pub const STORAGE_FAILED_MESSAGE: &str = "Puntual no puede guardar su estado y no fichará automáticamente hasta que se resuelva. Revisa el espacio en disco y los permisos de su carpeta de datos.";
+
 /// How a sign POST is verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EngineOptions {
@@ -94,6 +98,9 @@ pub enum CycleReport {
     SessionExpired,
     /// Network or unexpected provider failure; nothing was notified.
     Failed(ProviderError),
+    /// A sign was due but its attempt could not be saved, so it was not
+    /// posted: without the saved attempt a restart could post it twice.
+    StorageFailed,
 }
 
 /// What a missed-sign check found.
@@ -213,6 +220,8 @@ struct LastView {
     checked_at: Option<NaiveDateTime>,
     day: Option<DayView>,
     last_error: Option<ErrorKind>,
+    /// [`STORAGE_FAILED_MESSAGE`] was sent and no save has worked since.
+    storage_notified: bool,
 }
 
 pub struct Engine<S, N> {
@@ -246,6 +255,8 @@ enum Posted {
     Unconfirmed,
     /// The session was rejected: nothing was registered.
     Rejected(ProviderError),
+    /// The attempt could not be saved, so nothing was posted.
+    NotSaved,
 }
 
 impl<S: StateStore, N: Notifier> Engine<S, N> {
@@ -434,6 +445,10 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                         ErrorKind::SessionExpired => CycleReport::SessionExpired,
                         _ => CycleReport::Failed(error),
                     },
+                    Posted::NotSaved => {
+                        self.notify_storage_failed();
+                        CycleReport::StorageFailed
+                    }
                 }
             }
         }
@@ -542,6 +557,9 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
             Posted::Rejected(error) => ResolveOutcome::Failed {
                 error: self.provider_failed(&error, now),
             },
+            Posted::NotSaved => ResolveOutcome::Failed {
+                error: ErrorKind::Storage,
+            },
         }
     }
 
@@ -600,6 +618,9 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 SignNowOutcome::Unconfirmed { kind }
             }
             Posted::Rejected(error) => failed(error),
+            Posted::NotSaved => SignNowOutcome::Failed {
+                error: ErrorKind::Storage,
+            },
         }
     }
 
@@ -683,7 +704,8 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
 
     /// Posts one sign, never retried. The attempt is written to the ledger as
     /// unconfirmed before the POST, so whatever happens next it is never
-    /// posted again automatically.
+    /// posted again automatically. When that write cannot be saved nothing is
+    /// posted: after a restart the saved ledger would not know about the POST.
     async fn post<P: TimeTrackingProvider>(
         &self,
         provider: &P,
@@ -693,13 +715,26 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
         sign: Option<SignRef>,
         signs_before: usize,
     ) -> Posted {
-        let previous = sign.map(|sign| {
-            self.update(now, |state| {
-                let previous = state.attempt(&sign.id()).cloned();
-                state.record_attempt(sign, now, AttemptOutcome::Unconfirmed);
-                previous
-            })
-        });
+        let previous = match sign {
+            Some(sign) => {
+                let (previous, saved) = self.update_saved(now, |state| {
+                    let previous = state.attempt(&sign.id()).cloned();
+                    state.record_attempt(sign, now, AttemptOutcome::Unconfirmed);
+                    previous
+                });
+                if !saved {
+                    // Nothing was posted: the ledger must not claim it was.
+                    self.update(now, |state| {
+                        let id = sign.id();
+                        state.attempts.retain(|a| a.id != id);
+                        state.attempts.extend(previous);
+                    });
+                    return Posted::NotSaved;
+                }
+                Some(previous)
+            }
+            None => None,
+        };
         match post_and_verify(provider, now, plan_settings, signs_before).await {
             Ok(SignCheck::Confirmed) => {
                 if let Some(sign) = sign {
@@ -832,25 +867,50 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
     /// Applies a change, prunes old entries and saves when anything changed.
     /// The lock is held while saving so saves never land out of order.
     fn update<R>(&self, now: NaiveDateTime, change: impl FnOnce(&mut AppState) -> R) -> R {
+        self.update_saved(now, change).0
+    }
+
+    /// [`Self::update`], also telling whether the change is saved (`true`
+    /// when nothing changed).
+    fn update_saved<R>(
+        &self,
+        now: NaiveDateTime,
+        change: impl FnOnce(&mut AppState) -> R,
+    ) -> (R, bool) {
         let mut state = self.lock_state();
         let before = state.clone();
         let result = change(&mut state);
         state.prune(now.date());
-        if *state != before {
-            self.persist(&state);
-        }
-        result
+        let saved = *state == before || self.persist(&state);
+        (result, saved)
     }
 
-    fn persist(&self, state: &AppState) {
+    /// Saves `state`; `false` when it could not be saved.
+    fn persist(&self, state: &AppState) -> bool {
         if !self.state_loaded {
             // Saving would replace the state that could not be read.
             self.lock_view().last_error = Some(ErrorKind::Storage);
-            return;
+            return false;
         }
-        if let Err(error) = self.store.save(state) {
-            eprintln!("puntual: {error}");
-            self.lock_view().last_error = Some(ErrorKind::Storage);
+        match self.store.save(state) {
+            Ok(()) => {
+                self.lock_view().storage_notified = false;
+                true
+            }
+            Err(error) => {
+                eprintln!("puntual: {error}");
+                self.lock_view().last_error = Some(ErrorKind::Storage);
+                false
+            }
+        }
+    }
+
+    /// Tells the user, once until a save works again, that signs are not
+    /// being posted because the state cannot be saved.
+    fn notify_storage_failed(&self) {
+        let first = !std::mem::replace(&mut self.lock_view().storage_notified, true);
+        if first {
+            self.notify(STORAGE_FAILED_MESSAGE);
         }
     }
 
@@ -1766,6 +1826,75 @@ mod tests {
                 assert_eq!(manual, SignNowOutcome::Busy);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_sign_whose_attempt_could_not_be_saved_is_not_posted() {
+        let engine = live();
+        let provider = working_days(at(8, 0));
+        engine
+            .store()
+            .fail_saves(Some(StateError::Io("write: disk full".into())));
+
+        assert_eq!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::StorageFailed
+        );
+        assert_eq!(
+            engine.cycle(&provider, at(8, 1)).await,
+            CycleReport::StorageFailed
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(engine.notifier().bodies(), [STORAGE_FAILED_MESSAGE]);
+        assert_eq!(engine.snapshot().last_error, Some(ErrorKind::Storage));
+        assert_eq!(saved(&engine).attempt(&entry_id()), None);
+
+        // Once saving works again, the sign goes out normally.
+        engine.store().fail_saves(None);
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 2)).await,
+            CycleReport::Signed(_)
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_manual_sign_whose_attempt_could_not_be_saved_is_not_posted() {
+        let engine = live();
+        let provider = working_days(at(7, 40));
+        engine
+            .store()
+            .fail_saves(Some(StateError::Io("write: disk full".into())));
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::Failed {
+                error: ErrorKind::Storage
+            }
+        );
+        let mut decided = state(false);
+        let sign = SignRef::new(
+            d(2),
+            0,
+            &PlannedSign {
+                kind: SignKind::In,
+                theoretical: at(8, 0),
+                planned: at(8, 0),
+            },
+        );
+        decided.raise_decision(sign, DecisionReason::CatchUp, at(8, 30));
+        let decider = engine_with(decided);
+        decider
+            .store()
+            .fail_saves(Some(StateError::Io("write: disk full".into())));
+        assert_eq!(
+            decider
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 0))
+                .await,
+            ResolveOutcome::Failed {
+                error: ErrorKind::Storage
+            }
+        );
+        assert_eq!(provider.sign_calls(), 0);
     }
 
     // --- status, settings and loading ---------------------------------------

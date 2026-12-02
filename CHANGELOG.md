@@ -80,5 +80,9 @@ everything below is on `main`.
   safe defaults (dry run) without saving anything until the next start, and
   leaves the start-at-login setting as it was. A file that is not valid text is
   now set aside as `.bak` like any other unreadable content.
+- A sign is no longer sent when Puntual cannot save that it is about to send
+  it (for example with a full disk): without that record a restart could send
+  the same sign twice. Puntual tells you once and signs again as soon as it can
+  save.
 
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main

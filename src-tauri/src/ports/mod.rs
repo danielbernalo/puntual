@@ -195,6 +195,7 @@ pub trait StateStore: Send + Sync {
 pub struct MemoryStateStore {
     state: std::sync::Mutex<Option<AppState>>,
     load_error: std::sync::Mutex<Option<StateError>>,
+    save_error: std::sync::Mutex<Option<StateError>>,
     saves: std::sync::Mutex<u32>,
 }
 
@@ -228,6 +229,15 @@ impl MemoryStateStore {
         self
     }
 
+    /// Makes every `save` fail with `error` (nothing is stored) until called
+    /// again with `None`, as a full disk would.
+    pub fn fail_saves(&self, error: Option<StateError>) {
+        *self
+            .save_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = error;
+    }
+
     /// The last saved state.
     pub fn saved(&self) -> Option<AppState> {
         self.state
@@ -258,6 +268,14 @@ impl StateStore for MemoryStateStore {
     }
 
     fn save(&self, state: &AppState) -> Result<(), StateError> {
+        if let Some(error) = self
+            .save_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            return Err(error);
+        }
         *self
             .state
             .lock()
@@ -306,8 +324,17 @@ mod tests {
         assert_eq!(store.load(), Ok(None));
         let state = AppState::new(3);
         store.save(&state).unwrap();
-        assert_eq!(store.load(), Ok(Some(state)));
+        assert_eq!(store.load(), Ok(Some(state.clone())));
         assert_eq!(store.save_count(), 1);
+        store.fail_saves(Some(StateError::Io("disk full".into())));
+        assert_eq!(
+            store.save(&AppState::new(4)),
+            Err(StateError::Io("disk full".into()))
+        );
+        assert_eq!(store.saved(), Some(state));
+        store.fail_saves(None);
+        store.save(&AppState::new(4)).unwrap();
+        assert_eq!(store.save_count(), 2);
     }
 
     #[test]
