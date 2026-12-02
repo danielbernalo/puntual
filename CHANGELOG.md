@@ -34,4 +34,11 @@ everything below is on `main`.
   the resulting session is stored in the operating system keychain and removed
   on logout.
 
+### Fixed
+
+- A sign request that times out or fails in transit is no longer treated as
+  failed: Puntual reads the signs back, reports the sign as registered when it
+  shows up, and otherwise marks it as unconfirmed. It is never sent again
+  automatically.
+
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main

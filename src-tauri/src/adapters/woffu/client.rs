@@ -387,6 +387,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn calendar_never_returns_days_outside_the_requested_range() {
+        // Woffu has no upper bound: it answers from `fromDate` onwards, so the
+        // response holds the day before `from` (the 23:00Z start) and days after `to`.
+        let (server, client) = server().await;
+        let body = json!([
+            {"Date": "2026-12-01T00:00:00.000", "IsWeekend": false},
+            {"Date": "2026-12-04T00:00:00.000", "IsWeekend": false},
+            {"Date": "2026-12-02T00:00:00.000", "IsWeekend": false},
+            {"Date": "2026-12-03T00:00:00.000", "IsWeekend": false},
+            {"Date": "2027-01-15T00:00:00.000", "IsWeekend": false}
+        ]);
+        mount_calendar(&server, "2026-12-01T23:00:00.000Z", body.to_string()).await;
+
+        let days = client.calendar(d(12, 2), d(12, 2)).await.unwrap();
+
+        let dates: Vec<_> = days.iter().map(|x| x.date).collect();
+        assert_eq!(dates, vec![d(12, 2)]);
+    }
+
+    #[tokio::test]
     async fn calendar_treats_pending_absences_as_absences_and_ignores_telework() {
         let (server, client) = server().await;
         mount_calendar(
