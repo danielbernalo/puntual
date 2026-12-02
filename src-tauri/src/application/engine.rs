@@ -1018,9 +1018,9 @@ fn decision_message(sign: SignRef, reason: DecisionReason, today: NaiveDate) -> 
     let what = article_label(sign.kind);
     let time = sign.theoretical.format("%H:%M");
     match reason {
-        DecisionReason::CatchUp => format!(
-            "No se ha fichado {what} de las {time}: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer."
-        ),
+        DecisionReason::CatchUp => {
+            format!("No se ha fichado {what} de las {time} a su hora. Decide en Puntual qué hacer.")
+        }
         DecisionReason::Unconfirmed => unconfirmed_message(sign.kind, sign.theoretical),
         DecisionReason::Rejected => format!(
             "Woffu ha rechazado {what} de las {time}. Comprueba en Woffu si puedes fichar desde este equipo."
@@ -1430,8 +1430,8 @@ mod tests {
         assert_eq!(
             engine.notifier().bodies(),
             [
-                "No se ha fichado la entrada de las 08:00: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer.",
-                "No se ha fichado la salida de las 17:00: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer."
+                "No se ha fichado la entrada de las 08:00 a su hora. Decide en Puntual qué hacer.",
+                "No se ha fichado la salida de las 17:00 a su hora. Decide en Puntual qué hacer."
             ]
         );
         assert!(restarted.notifier().sent().is_empty());

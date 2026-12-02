@@ -89,7 +89,9 @@ impl SignRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DecisionReason {
-    /// The catch-up window passed while the computer was off or asleep.
+    /// The catch-up window passed before the sign could be made: the
+    /// computer was off or asleep, Woffu was unreachable, or signing was
+    /// paused.
     CatchUp,
     /// A sign was posted but could not be confirmed.
     Unconfirmed,
