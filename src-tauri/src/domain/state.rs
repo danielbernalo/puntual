@@ -202,6 +202,38 @@ impl AppState {
         true
     }
 
+    /// After a sign POST that could not be confirmed: makes sure the user has
+    /// a decision for it, even one dismissed before, with reason
+    /// [`DecisionReason::Unconfirmed`] and `note`. Returns `true` when the
+    /// decision is new, i.e. when the user should be notified.
+    pub fn flag_unconfirmed(
+        &mut self,
+        sign: SignRef,
+        now: NaiveDateTime,
+        note: Option<String>,
+    ) -> bool {
+        if let Some(decision) = self.decision_mut(&sign.id()) {
+            decision.reason = DecisionReason::Unconfirmed;
+            decision.note = note;
+            return false;
+        }
+        let id = sign.id();
+        if !self.notified.iter().any(|n| n.id == id) {
+            self.notified.push(NotifiedKey {
+                id: id.clone(),
+                date: sign.date,
+            });
+        }
+        self.pending.push(PendingDecision {
+            id,
+            sign,
+            reason: DecisionReason::Unconfirmed,
+            created_at: now,
+            note,
+        });
+        true
+    }
+
     pub fn remove_decision(&mut self, id: &str) -> Option<PendingDecision> {
         let position = self.pending.iter().position(|p| p.id == id)?;
         Some(self.pending.remove(position))
@@ -312,6 +344,29 @@ mod tests {
         assert!(!state.raise_decision(entry, DecisionReason::Missed, at(2, 11, 0)));
         assert!(state.pending.is_empty());
         assert_eq!(state.remove_decision(&entry.id()), None);
+    }
+
+    #[test]
+    fn an_unconfirmed_post_always_leaves_a_decision() {
+        let mut state = AppState::new(1);
+        let entry = sign(2, 0, 8);
+        let note = Some("sin confirmar".to_string());
+        // No decision yet: created and notified.
+        assert!(state.flag_unconfirmed(entry, at(2, 8, 0), note.clone()));
+        let pending = state.decision(&entry.id()).unwrap();
+        assert_eq!(pending.reason, DecisionReason::Unconfirmed);
+        assert_eq!(pending.note, note);
+        // An existing decision is updated, not duplicated nor notified again.
+        state.decision_mut(&entry.id()).unwrap().reason = DecisionReason::CatchUp;
+        assert!(!state.flag_unconfirmed(entry, at(2, 9, 0), None));
+        assert_eq!(state.pending.len(), 1);
+        assert_eq!(state.pending[0].reason, DecisionReason::Unconfirmed);
+        assert_eq!(state.pending[0].note, None);
+        // Dismissed before: a new unconfirmed POST brings it back.
+        state.remove_decision(&entry.id());
+        assert!(state.flag_unconfirmed(entry, at(2, 10, 0), None));
+        assert_eq!(state.pending.len(), 1);
+        assert_eq!(state.notified.len(), 1);
     }
 
     #[test]

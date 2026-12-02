@@ -1,0 +1,1845 @@
+//! The background scheduler's use cases: the per-minute cycle, missed-sign
+//! checks, pending decisions, the manual "sign now" and the status shown in the
+//! tray and the UI.
+//!
+//! Safety rules kept here:
+//! - every sign POST goes through one async lock, so a manual and a scheduled
+//!   sign never run at the same time;
+//! - an attempt is written to the ledger as unconfirmed *before* the POST, so
+//!   a crash or an unconfirmed outcome never leads to a second automatic POST;
+//! - in dry run nothing is ever posted.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use chrono::{Duration, NaiveDate, NaiveDateTime};
+use serde::{Deserialize, Serialize};
+
+use super::PlanSettings;
+use super::missed::detect_missed;
+use super::sign_tick::{DayView, SignCheck, post_and_verify, read_day};
+use crate::domain::day_status::DayStatus;
+use crate::domain::decision::{NextAction, next_action};
+use crate::domain::planner::{JitterError, JitterWindow, PlannedSign, SignKind};
+use crate::domain::state::{
+    AppState, AttemptOutcome, DecisionReason, PendingDecision, Settings, SignRef,
+};
+use crate::ports::{Notifier, ProviderError, StateError, StateStore, TimeTrackingProvider};
+
+/// Title of every notification.
+pub const NOTIFICATION_TITLE: &str = "Puntual";
+
+/// Body of the notification sent once when the Woffu session expires.
+pub const SESSION_EXPIRED_MESSAGE: &str = "La sesión de Woffu ha caducado. Inicia sesión de nuevo.";
+
+/// How a sign POST is verified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EngineOptions {
+    /// Reads after a sign POST to confirm it was registered.
+    pub verify_attempts: u32,
+    pub verify_delay: std::time::Duration,
+}
+
+impl Default for EngineOptions {
+    fn default() -> Self {
+        let defaults = PlanSettings::with_seed(0);
+        Self {
+            verify_attempts: defaults.verify_attempts,
+            verify_delay: defaults.verify_delay,
+        }
+    }
+}
+
+/// Kind of the last failure, for the tray and the UI. Carries no details.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ErrorKind {
+    SessionExpired,
+    Network,
+    Unexpected,
+    Storage,
+}
+
+impl ErrorKind {
+    fn of(error: &ProviderError) -> Self {
+        match error {
+            ProviderError::Unauthorized => Self::SessionExpired,
+            ProviderError::Network(_) => Self::Network,
+            ProviderError::Unexpected(_) => Self::Unexpected,
+        }
+    }
+}
+
+/// What one scheduler cycle did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CycleReport {
+    /// Automatic signing is paused today.
+    Paused,
+    NonWorking(DayStatus),
+    /// Every planned sign of today is done.
+    Complete,
+    Waiting {
+        at: NaiveDateTime,
+        kind: SignKind,
+    },
+    /// Posted and confirmed.
+    Signed(SignRef),
+    /// Dry run: notified that Puntual would sign, posted nothing.
+    WouldSign(SignRef),
+    /// Posted but not confirmed: now a pending decision, never posted again.
+    Unconfirmed(SignRef),
+    /// The next sign already has an automatic attempt: it waits for the user.
+    Blocked(SignRef),
+    /// Signs whose catch-up window passed: pending decisions.
+    AwaitingDecision(Vec<String>),
+    SessionExpired,
+    /// Network or unexpected provider failure; nothing was notified.
+    Failed(ProviderError),
+}
+
+/// What a missed-sign check found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissedReport {
+    /// Decisions raised (and notified) by this check.
+    pub raised: Vec<String>,
+    /// Missing signs found, including those already raised before.
+    pub missing: usize,
+}
+
+/// The user's answer to a pending decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Resolution {
+    SignNow,
+    Ignore,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "outcome")]
+pub enum ResolveOutcome {
+    NotFound,
+    Ignored,
+    Signed,
+    WouldSign,
+    /// The sign is already in Woffu: nothing was posted.
+    AlreadyRegistered,
+    /// Posted but not confirmed: the decision stays, with a note.
+    Unconfirmed,
+    /// Only today's signs can be signed now.
+    NotToday,
+    /// An earlier sign of today is still missing; signing now would register
+    /// the wrong kind.
+    OutOfOrder,
+    Failed {
+        error: ErrorKind,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "outcome")]
+pub enum SignNowOutcome {
+    /// Another sign is in progress; nothing was posted.
+    Busy,
+    Signed {
+        kind: SignKind,
+        at: NaiveDateTime,
+    },
+    WouldSign {
+        kind: SignKind,
+    },
+    Unconfirmed {
+        kind: SignKind,
+    },
+    Failed {
+        error: ErrorKind,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DayKind {
+    Working,
+    Weekend,
+    Holiday,
+    Vacation,
+    Absence,
+    CompanyEvent,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EntryStatus {
+    Done,
+    /// Dry run: Puntual notified it would sign.
+    DryRun,
+    Unconfirmed,
+    Planned,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanEntry {
+    pub kind: SignKind,
+    pub theoretical: NaiveDateTime,
+    pub planned: NaiveDateTime,
+    pub status: EntryStatus,
+}
+
+/// Status for the tray tooltip and the UI. Holds no secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusSnapshot {
+    /// Day of the last check.
+    pub date: Option<NaiveDate>,
+    pub checked_at: Option<NaiveDateTime>,
+    pub day: Option<DayKind>,
+    /// Holiday, absence or event names of a non-working day.
+    pub day_names: Vec<String>,
+    pub plan: Vec<PlanEntry>,
+    pub next_sign: Option<PlanEntry>,
+    pub pending: Vec<PendingDecision>,
+    pub pending_count: usize,
+    pub paused: bool,
+    pub paused_on: Option<NaiveDate>,
+    pub dry_run: bool,
+    pub session_expired: bool,
+    pub last_error: Option<ErrorKind>,
+}
+
+/// What the last check saw, kept in memory for [`Engine::snapshot`].
+#[derive(Debug, Clone, Default)]
+struct LastView {
+    date: Option<NaiveDate>,
+    checked_at: Option<NaiveDateTime>,
+    day: Option<DayView>,
+    last_error: Option<ErrorKind>,
+}
+
+pub struct Engine<S, N> {
+    store: S,
+    notifier: N,
+    options: EngineOptions,
+    state: Mutex<AppState>,
+    view: Mutex<LastView>,
+    signing: tokio::sync::Mutex<()>,
+}
+
+/// A per-install seed from the OS randomness behind the standard library's
+/// hash map keys, mixed with the time and process id.
+pub fn random_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    hasher.write_u128(nanos);
+    hasher.write_u32(std::process::id());
+    hasher.finish()
+}
+
+/// Outcome of one sign POST, after reading the signs back.
+enum Posted {
+    Confirmed,
+    Unconfirmed,
+    /// The session was rejected: nothing was registered.
+    Rejected(ProviderError),
+}
+
+impl<S: StateStore, N: Notifier> Engine<S, N> {
+    /// Loads the saved state. On first run, or when the saved state cannot be
+    /// read (the store keeps a copy aside), starts fresh with a new seed and
+    /// saves it; the load error, if any, is returned for logging.
+    pub fn load(store: S, notifier: N, options: EngineOptions) -> (Self, Option<StateError>) {
+        let (state, error, fresh) = match store.load() {
+            Ok(Some(state)) => (state, None, false),
+            Ok(None) => (AppState::new(random_seed()), None, true),
+            Err(error) => (AppState::new(random_seed()), Some(error), true),
+        };
+        let engine = Self {
+            store,
+            notifier,
+            options,
+            state: Mutex::new(state),
+            view: Mutex::new(LastView::default()),
+            signing: tokio::sync::Mutex::new(()),
+        };
+        if fresh {
+            let state = engine.lock_state().clone();
+            engine.persist(&state);
+        }
+        (engine, error)
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn notifier(&self) -> &N {
+        &self.notifier
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.lock_state().settings.clone()
+    }
+
+    /// Replaces the settings, keeping the per-install seed.
+    pub fn set_settings(&self, settings: Settings, now: NaiveDateTime) -> Result<(), JitterError> {
+        let w = settings.window;
+        JitterWindow::new(w.in_early, w.in_late, w.out_early, w.out_late)?;
+        self.update(now, |state| {
+            state.settings = Settings {
+                seed: state.settings.seed,
+                ..settings
+            };
+        });
+        Ok(())
+    }
+
+    /// Pauses or resumes automatic signing for the day of `now`.
+    pub fn set_paused_today(&self, paused: bool, now: NaiveDateTime) {
+        self.update(now, |state| {
+            state.settings.paused_on = paused.then_some(now.date());
+        });
+    }
+
+    /// One scheduler cycle: signs today's next sign when it is due.
+    pub async fn cycle<P: TimeTrackingProvider>(
+        &self,
+        provider: &P,
+        now: NaiveDateTime,
+    ) -> CycleReport {
+        let _signing = self.signing.lock().await;
+        let settings = self.settings();
+        if settings.is_paused(now.date()) {
+            self.record_view(now, None);
+            return CycleReport::Paused;
+        }
+        let plan_settings = self.plan_settings(&settings);
+        let day = match read_day(provider, now.date(), &plan_settings).await {
+            Ok(day) => day,
+            Err(error) => {
+                return match self.provider_failed(&error, now) {
+                    ErrorKind::SessionExpired => CycleReport::SessionExpired,
+                    _ => CycleReport::Failed(error),
+                };
+            }
+        };
+        self.provider_ok(now);
+        self.record_view(now, Some(day.clone()));
+        match day {
+            DayView::NonWorking(status) => CycleReport::NonWorking(status),
+            DayView::Working { plan, signs_done } => {
+                self.advance(provider, now, &settings, &plan_settings, &plan, signs_done)
+                    .await
+            }
+        }
+    }
+
+    async fn advance<P: TimeTrackingProvider>(
+        &self,
+        provider: &P,
+        now: NaiveDateTime,
+        settings: &Settings,
+        plan_settings: &PlanSettings,
+        plan: &[PlannedSign],
+        signs_done: usize,
+    ) -> CycleReport {
+        let today = now.date();
+        // Decisions about today's signs that Woffu now has are settled.
+        self.update(now, |state| {
+            state
+                .pending
+                .retain(|p| p.sign.date != today || p.sign.index >= signs_done);
+        });
+        // In dry run, signs Puntual already "would have done" count as done.
+        let next = if settings.dry_run {
+            self.read(|state| {
+                (signs_done..plan.len())
+                    .find(|&i| {
+                        let id = SignRef::new(today, i, &plan[i]).id();
+                        state.attempt(&id).map(|a| a.outcome) != Some(AttemptOutcome::DryRun)
+                    })
+                    .unwrap_or(plan.len())
+            })
+        } else {
+            signs_done
+        };
+        let Some(planned) = plan.get(next) else {
+            return CycleReport::Complete;
+        };
+        let sign = SignRef::new(today, next, planned);
+        let attempted = self.read(|state| {
+            state
+                .attempt(&sign.id())
+                .is_some_and(|a| a.outcome != AttemptOutcome::DryRun)
+        });
+        if attempted {
+            // Posted before and not visible now: never post it again on our own.
+            self.raise(sign, DecisionReason::Unconfirmed, now);
+            return CycleReport::Blocked(sign);
+        }
+
+        match next_action(plan, next, now, plan_settings.catch_up) {
+            NextAction::Complete => CycleReport::Complete,
+            NextAction::WaitUntil { at, index } => CycleReport::Waiting {
+                at,
+                kind: plan[index].kind,
+            },
+            NextAction::NeedsDecision { indexes } => CycleReport::AwaitingDecision(
+                indexes
+                    .into_iter()
+                    .map(|i| {
+                        let missed = SignRef::new(today, i, &plan[i]);
+                        self.raise(missed, DecisionReason::CatchUp, now);
+                        missed.id()
+                    })
+                    .collect(),
+            ),
+            NextAction::SignNow { .. } if settings.dry_run => {
+                self.would_sign(sign.kind, sign.planned, now, Some(sign));
+                CycleReport::WouldSign(sign)
+            }
+            NextAction::SignNow { .. } => {
+                match self
+                    .post(
+                        provider,
+                        now,
+                        plan_settings,
+                        sign.kind,
+                        Some(sign),
+                        signs_done,
+                    )
+                    .await
+                {
+                    Posted::Confirmed => CycleReport::Signed(sign),
+                    Posted::Unconfirmed => {
+                        self.flag_unconfirmed(sign, now, None);
+                        CycleReport::Unconfirmed(sign)
+                    }
+                    Posted::Rejected(error) => match self.provider_failed(&error, now) {
+                        ErrorKind::SessionExpired => CycleReport::SessionExpired,
+                        _ => CycleReport::Failed(error),
+                    },
+                }
+            }
+        }
+    }
+
+    /// Raises a decision, notified once, for each missing sign of today and the
+    /// previous working day.
+    pub async fn check_missed<P: TimeTrackingProvider>(
+        &self,
+        provider: &P,
+        now: NaiveDateTime,
+    ) -> Result<MissedReport, ErrorKind> {
+        let settings = self.settings();
+        let missed = detect_missed(provider, now, &self.plan_settings(&settings))
+            .await
+            .map_err(|error| self.provider_failed(&error, now))?;
+        self.provider_ok(now);
+        let today = now.date();
+        let mut report = MissedReport {
+            raised: Vec::new(),
+            missing: 0,
+        };
+        for missed in missed {
+            if missed.date == today && settings.is_paused(today) {
+                continue;
+            }
+            report.missing += 1;
+            let sign = SignRef::new(missed.date, missed.index, &missed.sign);
+            if self.raise(sign, DecisionReason::Missed, now) {
+                report.raised.push(sign.id());
+            }
+        }
+        Ok(report)
+    }
+
+    /// Acts on a pending decision.
+    pub async fn resolve<P: TimeTrackingProvider>(
+        &self,
+        provider: &P,
+        id: &str,
+        resolution: Resolution,
+        now: NaiveDateTime,
+    ) -> ResolveOutcome {
+        if resolution == Resolution::Ignore {
+            return match self.update(now, |state| state.remove_decision(id)) {
+                Some(_) => ResolveOutcome::Ignored,
+                None => ResolveOutcome::NotFound,
+            };
+        }
+
+        let _signing = self.signing.lock().await;
+        let Some(decision) = self.read(|state| state.decision(id).cloned()) else {
+            return ResolveOutcome::NotFound;
+        };
+        let sign = decision.sign;
+        let today = now.date();
+        if sign.date != today {
+            return ResolveOutcome::NotToday;
+        }
+        let signs_done = match provider.signs(today).await {
+            Ok(signs) => signs.len(),
+            Err(error) => {
+                return ResolveOutcome::Failed {
+                    error: self.provider_failed(&error, now),
+                };
+            }
+        };
+        self.provider_ok(now);
+        if signs_done > sign.index {
+            self.update(now, |state| state.remove_decision(id));
+            return ResolveOutcome::AlreadyRegistered;
+        }
+        if signs_done < sign.index {
+            return ResolveOutcome::OutOfOrder;
+        }
+        let settings = self.settings();
+        if settings.dry_run {
+            self.would_sign(sign.kind, now, now, Some(sign));
+            self.update(now, |state| state.remove_decision(id));
+            return ResolveOutcome::WouldSign;
+        }
+        let plan_settings = self.plan_settings(&settings);
+        match self
+            .post(
+                provider,
+                now,
+                &plan_settings,
+                sign.kind,
+                Some(sign),
+                signs_done,
+            )
+            .await
+        {
+            Posted::Confirmed => {
+                self.update(now, |state| state.remove_decision(id));
+                ResolveOutcome::Signed
+            }
+            Posted::Unconfirmed => {
+                let note = format!(
+                    "Fichaje enviado a las {} sin confirmar. Compruébalo en Woffu.",
+                    now.format("%H:%M")
+                );
+                self.update(now, |state| state.flag_unconfirmed(sign, now, Some(note)));
+                ResolveOutcome::Unconfirmed
+            }
+            Posted::Rejected(error) => ResolveOutcome::Failed {
+                error: self.provider_failed(&error, now),
+            },
+        }
+    }
+
+    /// Signs once now (tray action). Refused while another sign is in progress.
+    pub async fn sign_now<P: TimeTrackingProvider>(
+        &self,
+        provider: &P,
+        now: NaiveDateTime,
+    ) -> SignNowOutcome {
+        let Ok(_signing) = self.signing.try_lock() else {
+            return SignNowOutcome::Busy;
+        };
+        let settings = self.settings();
+        let plan_settings = self.plan_settings(&settings);
+        let today = now.date();
+        let failed = |error: ProviderError| SignNowOutcome::Failed {
+            error: self.provider_failed(&error, now),
+        };
+        let (plan, signs_done) = match read_day(provider, today, &plan_settings).await {
+            Ok(DayView::Working { plan, signs_done }) => (plan, signs_done),
+            Ok(DayView::NonWorking(_)) => match provider.signs(today).await {
+                Ok(signs) => (Vec::new(), signs.len()),
+                Err(error) => return failed(error),
+            },
+            Err(error) => return failed(error),
+        };
+        self.provider_ok(now);
+        let kind = if signs_done.is_multiple_of(2) {
+            SignKind::In
+        } else {
+            SignKind::Out
+        };
+        let sign = plan
+            .get(signs_done)
+            .map(|p| SignRef::new(today, signs_done, p));
+        if settings.dry_run {
+            self.would_sign(kind, now, now, sign);
+            return SignNowOutcome::WouldSign { kind };
+        }
+        match self
+            .post(provider, now, &plan_settings, kind, sign, signs_done)
+            .await
+        {
+            Posted::Confirmed => {
+                if let Some(sign) = sign {
+                    self.update(now, |state| state.remove_decision(&sign.id()));
+                }
+                SignNowOutcome::Signed { kind, at: now }
+            }
+            Posted::Unconfirmed => {
+                if let Some(sign) = sign {
+                    self.flag_unconfirmed(sign, now, None);
+                }
+                SignNowOutcome::Unconfirmed { kind }
+            }
+            Posted::Rejected(error) => failed(error),
+        }
+    }
+
+    pub fn snapshot(&self) -> StatusSnapshot {
+        let view = self.lock_view().clone();
+        let state = self.lock_state().clone();
+        let mut snapshot = StatusSnapshot {
+            date: view.date,
+            checked_at: view.checked_at,
+            day: None,
+            day_names: Vec::new(),
+            plan: Vec::new(),
+            next_sign: None,
+            pending_count: state.pending.len(),
+            pending: state.pending.clone(),
+            paused: view.date.is_some_and(|d| state.settings.is_paused(d)),
+            paused_on: state.settings.paused_on,
+            dry_run: state.settings.dry_run,
+            session_expired: state.session_expired_at.is_some(),
+            last_error: view.last_error,
+        };
+        match (&view.day, view.date) {
+            (Some(DayView::NonWorking(status)), _) => {
+                let (kind, names) = day_kind(status);
+                snapshot.day = Some(kind);
+                snapshot.day_names = names;
+            }
+            (Some(DayView::Working { plan, signs_done }), Some(date)) => {
+                snapshot.day = Some(DayKind::Working);
+                snapshot.plan = plan
+                    .iter()
+                    .enumerate()
+                    .map(|(index, planned)| {
+                        let id = SignRef::new(date, index, planned).id();
+                        let status = if index < *signs_done {
+                            EntryStatus::Done
+                        } else {
+                            match state.attempt(&id).map(|a| a.outcome) {
+                                Some(AttemptOutcome::DryRun) if state.settings.dry_run => {
+                                    EntryStatus::DryRun
+                                }
+                                Some(AttemptOutcome::Unconfirmed) => EntryStatus::Unconfirmed,
+                                _ => EntryStatus::Planned,
+                            }
+                        };
+                        PlanEntry {
+                            kind: planned.kind,
+                            theoretical: planned.theoretical,
+                            planned: planned.planned,
+                            status,
+                        }
+                    })
+                    .collect();
+                snapshot.next_sign = snapshot
+                    .plan
+                    .iter()
+                    .find(|e| matches!(e.status, EntryStatus::Planned | EntryStatus::Unconfirmed))
+                    .cloned();
+            }
+            _ => {}
+        }
+        snapshot
+    }
+
+    // --- internals ---------------------------------------------------------
+
+    fn plan_settings(&self, settings: &Settings) -> PlanSettings {
+        PlanSettings {
+            window: settings.window,
+            seed: settings.seed,
+            catch_up: Duration::minutes(settings.catch_up_minutes.into()),
+            verify_attempts: self.options.verify_attempts,
+            verify_delay: self.options.verify_delay,
+            sign_breaks: settings.sign_breaks,
+        }
+    }
+
+    /// Posts one sign, never retried. The attempt is written to the ledger as
+    /// unconfirmed before the POST, so whatever happens next it is never
+    /// posted again automatically.
+    async fn post<P: TimeTrackingProvider>(
+        &self,
+        provider: &P,
+        now: NaiveDateTime,
+        plan_settings: &PlanSettings,
+        kind: SignKind,
+        sign: Option<SignRef>,
+        signs_before: usize,
+    ) -> Posted {
+        let previous = sign.map(|sign| {
+            self.update(now, |state| {
+                let previous = state.attempt(&sign.id()).cloned();
+                state.record_attempt(sign, now, AttemptOutcome::Unconfirmed);
+                previous
+            })
+        });
+        match post_and_verify(provider, now, plan_settings, signs_before).await {
+            Ok(SignCheck::Confirmed) => {
+                if let Some(sign) = sign {
+                    self.update(now, |state| {
+                        state.record_attempt(sign, now, AttemptOutcome::Confirmed);
+                    });
+                }
+                self.mark_signed(now, signs_before);
+                self.notify(&format!(
+                    "{} registrada {}",
+                    label(kind),
+                    now.format("%H:%M")
+                ));
+                Posted::Confirmed
+            }
+            Err(ProviderError::Unauthorized) => {
+                // Rejected before it was processed: restore the ledger.
+                if let Some(sign) = sign {
+                    self.update(now, |state| {
+                        let id = sign.id();
+                        state.attempts.retain(|a| a.id != id);
+                        state.attempts.extend(previous.flatten());
+                    });
+                }
+                Posted::Rejected(ProviderError::Unauthorized)
+            }
+            Ok(SignCheck::NotVisible | SignCheck::Unknown(_)) | Err(_) => Posted::Unconfirmed,
+        }
+    }
+
+    /// Dry run: records the sign as "would sign" and tells the user.
+    fn would_sign(
+        &self,
+        kind: SignKind,
+        shown: NaiveDateTime,
+        now: NaiveDateTime,
+        sign: Option<SignRef>,
+    ) {
+        if let Some(sign) = sign {
+            self.update(now, |state| {
+                state.record_attempt(sign, now, AttemptOutcome::DryRun);
+            });
+        }
+        self.notify(&format!(
+            "Puntual ficharía ahora: {} {}",
+            label(kind),
+            shown.format("%H:%M")
+        ));
+    }
+
+    /// Raises a decision and notifies it, once per sign. Returns `true` when new.
+    fn raise(&self, sign: SignRef, reason: DecisionReason, now: NaiveDateTime) -> bool {
+        let added = self.update(now, |state| state.raise_decision(sign, reason, now));
+        if added {
+            self.notify(&decision_message(sign, reason, now.date()));
+        }
+        added
+    }
+
+    fn flag_unconfirmed(&self, sign: SignRef, now: NaiveDateTime, note: Option<String>) {
+        if self.update(now, |state| state.flag_unconfirmed(sign, now, note)) {
+            self.notify(&decision_message(
+                sign,
+                DecisionReason::Unconfirmed,
+                now.date(),
+            ));
+        }
+    }
+
+    /// Records a provider failure. An expired session is notified once until a
+    /// call succeeds again; other failures are only reported.
+    fn provider_failed(&self, error: &ProviderError, now: NaiveDateTime) -> ErrorKind {
+        let kind = ErrorKind::of(error);
+        {
+            let mut view = self.lock_view();
+            view.last_error = Some(kind);
+            view.checked_at = Some(now);
+        }
+        if kind == ErrorKind::SessionExpired {
+            let first = self.update(now, |state| {
+                let first = state.session_expired_at.is_none();
+                if first {
+                    state.session_expired_at = Some(now);
+                }
+                first
+            });
+            if first {
+                self.notify(SESSION_EXPIRED_MESSAGE);
+            }
+        }
+        kind
+    }
+
+    fn provider_ok(&self, now: NaiveDateTime) {
+        self.lock_view().last_error = None;
+        self.update(now, |state| state.session_expired_at = None);
+    }
+
+    /// Keeps what the last check saw. `None` keeps the day already seen, if
+    /// it is the same date.
+    fn record_view(&self, now: NaiveDateTime, day: Option<DayView>) {
+        let mut view = self.lock_view();
+        if day.is_some() || view.date != Some(now.date()) {
+            view.day = day;
+        }
+        view.date = Some(now.date());
+        view.checked_at = Some(now);
+    }
+
+    /// A confirmed sign: the day seen so far has one more sign.
+    fn mark_signed(&self, now: NaiveDateTime, signs_before: usize) {
+        let mut view = self.lock_view();
+        if view.date == Some(now.date())
+            && let Some(DayView::Working { signs_done, .. }) = &mut view.day
+        {
+            *signs_done = (*signs_done).max(signs_before + 1);
+        }
+    }
+
+    fn notify(&self, body: &str) {
+        if let Err(error) = self.notifier.notify(NOTIFICATION_TITLE, body) {
+            eprintln!("puntual: {error}");
+        }
+    }
+
+    fn read<R>(&self, read: impl FnOnce(&AppState) -> R) -> R {
+        read(&self.lock_state())
+    }
+
+    /// Applies a change, prunes old entries and saves when anything changed.
+    /// The lock is held while saving so saves never land out of order.
+    fn update<R>(&self, now: NaiveDateTime, change: impl FnOnce(&mut AppState) -> R) -> R {
+        let mut state = self.lock_state();
+        let before = state.clone();
+        let result = change(&mut state);
+        state.prune(now.date());
+        if *state != before {
+            self.persist(&state);
+        }
+        result
+    }
+
+    fn persist(&self, state: &AppState) {
+        if let Err(error) = self.store.save(state) {
+            eprintln!("puntual: {error}");
+            self.lock_view().last_error = Some(ErrorKind::Storage);
+        }
+    }
+
+    fn lock_state(&self) -> MutexGuard<'_, AppState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_view(&self) -> MutexGuard<'_, LastView> {
+        self.view.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// "Entrada" or "Salida", as shown at the start of a sentence.
+fn label(kind: SignKind) -> &'static str {
+    match kind {
+        SignKind::In => "Entrada",
+        SignKind::Out => "Salida",
+    }
+}
+
+fn decision_message(sign: SignRef, reason: DecisionReason, today: NaiveDate) -> String {
+    let what = match sign.kind {
+        SignKind::In => "la entrada",
+        SignKind::Out => "la salida",
+    };
+    let time = sign.theoretical.format("%H:%M");
+    match reason {
+        DecisionReason::CatchUp => format!(
+            "No se ha fichado {what} de las {time}: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer."
+        ),
+        DecisionReason::Unconfirmed => format!(
+            "No se ha podido confirmar {what} de las {time}. Compruébalo en Woffu antes de volver a fichar."
+        ),
+        DecisionReason::Missed if sign.date == today => {
+            format!("Falta {what} de las {time} de hoy.")
+        }
+        DecisionReason::Missed => format!(
+            "Falta {what} de las {time} del {}.",
+            sign.date.format("%d/%m")
+        ),
+    }
+}
+
+fn day_kind(status: &DayStatus) -> (DayKind, Vec<String>) {
+    match status {
+        DayStatus::Working => (DayKind::Working, Vec::new()),
+        DayStatus::Weekend => (DayKind::Weekend, Vec::new()),
+        DayStatus::Holiday(names) => (DayKind::Holiday, names.clone()),
+        DayStatus::Vacation(names) => (DayKind::Vacation, names.clone()),
+        DayStatus::Absence(names) => (DayKind::Absence, names.clone()),
+        DayStatus::CompanyEvent(names) => (DayKind::CompanyEvent, names.clone()),
+        DayStatus::Unknown => (DayKind::Unknown, Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::fake::FakeProvider;
+    use crate::domain::day_status::CalendarDay;
+    use crate::ports::{MemoryStateStore, RecordingNotifier};
+
+    type TestEngine = Engine<MemoryStateStore, RecordingNotifier>;
+
+    fn d(day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, day).unwrap()
+    }
+
+    fn on(day: u32, h: u32, m: u32) -> NaiveDateTime {
+        d(day).and_hms_opt(h, m, 0).unwrap()
+    }
+
+    /// Today is Wednesday 2026-12-02.
+    fn at(h: u32, m: u32) -> NaiveDateTime {
+        on(2, h, m)
+    }
+
+    fn fast() -> EngineOptions {
+        EngineOptions {
+            verify_attempts: 2,
+            verify_delay: std::time::Duration::ZERO,
+        }
+    }
+
+    fn state(dry_run: bool) -> AppState {
+        let mut state = AppState::new(7);
+        state.settings.window = JitterWindow::EXACT;
+        state.settings.dry_run = dry_run;
+        state
+    }
+
+    fn engine_with(state: AppState) -> TestEngine {
+        let (engine, error) = Engine::load(
+            MemoryStateStore::with_state(state),
+            RecordingNotifier::default(),
+            fast(),
+        );
+        assert_eq!(error, None);
+        engine
+    }
+
+    fn live() -> TestEngine {
+        engine_with(state(false))
+    }
+
+    /// Restarts the engine on the state the previous one saved.
+    fn reload(engine: &TestEngine) -> TestEngine {
+        engine_with(engine.store().saved().expect("state was saved"))
+    }
+
+    fn working_days(now: NaiveDateTime) -> FakeProvider {
+        let days = (1..=3)
+            .map(|day| CalendarDay {
+                date: d(day),
+                ..Default::default()
+            })
+            .collect();
+        FakeProvider::new(days, now)
+    }
+
+    fn network() -> ProviderError {
+        ProviderError::Network("timed out".into())
+    }
+
+    fn entry_id() -> String {
+        "2026-12-02T08:00-in".into()
+    }
+
+    fn exit_id() -> String {
+        "2026-12-02T17:00-out".into()
+    }
+
+    fn saved(engine: &TestEngine) -> AppState {
+        engine.store().saved().unwrap()
+    }
+
+    // --- cycle -------------------------------------------------------------
+
+    #[tokio::test]
+    async fn dry_run_never_posts_and_notifies_each_sign_once() {
+        let engine = engine_with(state(true));
+        let provider = working_days(at(8, 0));
+
+        let report = engine.cycle(&provider, at(8, 0)).await;
+        assert!(matches!(report, CycleReport::WouldSign(sign) if sign.id() == entry_id()));
+        assert_eq!(
+            engine.cycle(&provider, at(8, 1)).await,
+            CycleReport::Waiting {
+                at: at(17, 0),
+                kind: SignKind::Out
+            }
+        );
+        assert!(matches!(
+            engine.cycle(&provider, at(17, 0)).await,
+            CycleReport::WouldSign(_)
+        ));
+        assert_eq!(
+            engine.cycle(&provider, at(17, 1)).await,
+            CycleReport::Complete
+        );
+
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(
+            engine.notifier().bodies(),
+            [
+                "Puntual ficharía ahora: Entrada 08:00",
+                "Puntual ficharía ahora: Salida 17:00"
+            ]
+        );
+        assert!(
+            engine
+                .notifier()
+                .sent()
+                .iter()
+                .all(|n| n.title == "Puntual")
+        );
+        let ledger = saved(&engine).attempts;
+        assert_eq!(ledger.len(), 2);
+        assert!(ledger.iter().all(|a| a.outcome == AttemptOutcome::DryRun));
+    }
+
+    #[tokio::test]
+    async fn dry_run_survives_a_restart_without_notifying_again() {
+        let engine = engine_with(state(true));
+        let provider = working_days(at(8, 0));
+        engine.cycle(&provider, at(8, 0)).await;
+        let restarted = reload(&engine);
+        assert!(matches!(
+            restarted.cycle(&provider, at(8, 2)).await,
+            CycleReport::Waiting { .. }
+        ));
+        assert!(restarted.notifier().sent().is_empty());
+        assert_eq!(provider.sign_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn signs_when_due_and_records_it_as_confirmed() {
+        let engine = live();
+        let provider = working_days(at(7, 57));
+        let report = engine.cycle(&provider, at(7, 57)).await;
+        assert!(matches!(report, CycleReport::Waiting { .. }));
+
+        let report = engine.cycle(&provider, at(8, 0)).await;
+        assert!(matches!(report, CycleReport::Signed(sign) if sign.id() == entry_id()));
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(engine.notifier().bodies(), ["Entrada registrada 08:00"]);
+        let attempt = saved(&engine).attempt(&entry_id()).cloned().unwrap();
+        assert_eq!(
+            (attempt.at, attempt.outcome),
+            (at(8, 0), AttemptOutcome::Confirmed)
+        );
+        // Next minute: waiting for the exit, nothing posted.
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 1)).await,
+            CycleReport::Waiting { .. }
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn timed_out_post_that_registered_is_signed() {
+        let engine = live();
+        let mut provider = working_days(at(8, 0));
+        provider.sign_error = Some(network());
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Signed(_)
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+        assert!(saved(&engine).pending.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unconfirmed_sign_is_never_posted_again_across_cycles_and_restarts() {
+        let engine = live();
+        let mut provider = working_days(at(8, 0));
+        provider.sign_error = Some(network());
+        provider.drop_signs = true;
+
+        let report = engine.cycle(&provider, at(8, 0)).await;
+        assert!(matches!(report, CycleReport::Unconfirmed(sign) if sign.id() == entry_id()));
+        for minute in 1..5 {
+            assert!(matches!(
+                engine.cycle(&provider, at(8, minute)).await,
+                CycleReport::Blocked(_)
+            ));
+        }
+        let restarted = reload(&engine);
+        assert!(matches!(
+            restarted.cycle(&provider, at(8, 6)).await,
+            CycleReport::Blocked(_)
+        ));
+        // Past the catch-up window it still waits for the user.
+        assert!(matches!(
+            restarted.cycle(&provider, at(9, 30)).await,
+            CycleReport::Blocked(_)
+        ));
+
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(
+            engine.notifier().bodies(),
+            [
+                "No se ha podido confirmar la entrada de las 08:00. Compruébalo en Woffu antes de volver a fichar."
+            ]
+        );
+        assert!(restarted.notifier().sent().is_empty());
+        let state = saved(&restarted);
+        assert_eq!(state.pending.len(), 1);
+        assert_eq!(state.pending[0].reason, DecisionReason::Unconfirmed);
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Unconfirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn an_attempt_interrupted_before_its_outcome_is_never_reposted() {
+        // The ledger says a POST started (written before posting) but the app
+        // stopped before the outcome was recorded.
+        let mut crashed = state(false);
+        let plan_entry = PlannedSign {
+            kind: SignKind::In,
+            theoretical: at(8, 0),
+            planned: at(8, 0),
+        };
+        crashed.record_attempt(
+            SignRef::new(d(2), 0, &plan_entry),
+            at(8, 0),
+            AttemptOutcome::Unconfirmed,
+        );
+        let engine = engine_with(crashed);
+        let provider = working_days(at(8, 2));
+
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 2)).await,
+            CycleReport::Blocked(sign) if sign.id() == entry_id()
+        ));
+        engine.cycle(&provider, at(8, 3)).await;
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(engine.notifier().sent().len(), 1);
+        assert_eq!(
+            saved(&engine).decision(&entry_id()).unwrap().reason,
+            DecisionReason::Unconfirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn attempt_is_saved_as_unconfirmed_before_the_post() {
+        let engine = live();
+        let mut provider = working_days(at(8, 0));
+        provider.sign_delay = std::time::Duration::from_millis(30);
+        let during_post = async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            assert_eq!(provider.sign_calls(), 1, "the POST is in flight");
+            saved(&engine).attempt(&entry_id()).map(|a| a.outcome)
+        };
+        let (report, outcome) =
+            tokio::join!(biased; engine.cycle(&provider, at(8, 0)), during_post);
+        assert_eq!(outcome, Some(AttemptOutcome::Unconfirmed));
+        assert!(matches!(report, CycleReport::Signed(_)));
+        assert_eq!(
+            saved(&engine).attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn rejected_session_on_post_is_not_left_as_an_attempt() {
+        let engine = live();
+        let mut provider = working_days(at(8, 0));
+        provider.sign_error = Some(ProviderError::Unauthorized);
+        provider.drop_signs = true;
+        assert_eq!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::SessionExpired
+        );
+        assert_eq!(saved(&engine).attempt(&entry_id()), None);
+        assert!(saved(&engine).pending.is_empty());
+        assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
+    }
+
+    #[tokio::test]
+    async fn catch_up_raises_one_decision_per_sign_across_cycles_and_restarts() {
+        let engine = live();
+        let provider = working_days(at(17, 15));
+        let report = engine.cycle(&provider, at(17, 15)).await;
+        assert_eq!(
+            report,
+            CycleReport::AwaitingDecision(vec![entry_id(), exit_id()])
+        );
+        engine.cycle(&provider, at(17, 16)).await;
+        let restarted = reload(&engine);
+        restarted.cycle(&provider, at(17, 17)).await;
+
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(
+            engine.notifier().bodies(),
+            [
+                "No se ha fichado la entrada de las 08:00: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer.",
+                "No se ha fichado la salida de las 17:00: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer."
+            ]
+        );
+        assert!(restarted.notifier().sent().is_empty());
+        let pending = saved(&restarted).pending;
+        assert_eq!(pending.len(), 2);
+        assert!(pending.iter().all(|p| p.reason == DecisionReason::CatchUp));
+    }
+
+    #[tokio::test]
+    async fn todays_decision_clears_once_the_sign_shows_up_in_woffu() {
+        let engine = live();
+        let provider = working_days(at(9, 30));
+        engine.cycle(&provider, at(9, 30)).await;
+        assert_eq!(saved(&engine).pending.len(), 1);
+        // The user signs in Woffu directly.
+        let provider = provider.with_signs(d(2), 1);
+        engine.cycle(&provider, at(9, 40)).await;
+        assert!(saved(&engine).pending.is_empty());
+    }
+
+    #[tokio::test]
+    async fn paused_day_never_signs() {
+        let mut paused = state(false);
+        paused.settings.paused_on = Some(d(2));
+        let engine = engine_with(paused);
+        let provider = working_days(at(8, 0));
+        assert_eq!(engine.cycle(&provider, at(8, 0)).await, CycleReport::Paused);
+        assert_eq!(provider.sign_calls(), 0);
+        assert!(engine.notifier().sent().is_empty());
+        assert!(engine.snapshot().paused);
+
+        // The pause is for that day only.
+        let tomorrow = working_days(on(3, 8, 0));
+        assert!(matches!(
+            engine.cycle(&tomorrow, on(3, 8, 0)).await,
+            CycleReport::Signed(_)
+        ));
+        assert_eq!(tomorrow.sign_calls(), 1);
+        assert!(!engine.snapshot().paused);
+    }
+
+    #[tokio::test]
+    async fn pause_and_resume_today_are_persisted() {
+        let engine = live();
+        engine.set_paused_today(true, at(7, 0));
+        assert_eq!(saved(&engine).settings.paused_on, Some(d(2)));
+        let provider = working_days(at(8, 0));
+        assert_eq!(engine.cycle(&provider, at(8, 0)).await, CycleReport::Paused);
+        engine.set_paused_today(false, at(8, 1));
+        assert_eq!(saved(&engine).settings.paused_on, None);
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 2)).await,
+            CycleReport::Signed(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn non_working_day_is_reported_without_signing() {
+        let engine = live();
+        let provider = FakeProvider::new(
+            vec![CalendarDay {
+                date: d(2),
+                has_holiday: true,
+                holiday_names: vec!["Festivo local".into()],
+                ..Default::default()
+            }],
+            at(8, 0),
+        );
+        assert_eq!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::NonWorking(DayStatus::Holiday(vec!["Festivo local".into()]))
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.day, Some(DayKind::Holiday));
+        assert_eq!(snapshot.day_names, ["Festivo local"]);
+        assert!(snapshot.plan.is_empty() && snapshot.next_sign.is_none());
+    }
+
+    #[tokio::test]
+    async fn expired_session_is_notified_once_until_a_cycle_succeeds() {
+        let engine = live();
+        let provider = working_days(at(7, 0));
+        provider.fail_reads(Some(ProviderError::Unauthorized));
+        assert_eq!(
+            engine.cycle(&provider, at(7, 0)).await,
+            CycleReport::SessionExpired
+        );
+        assert_eq!(
+            engine.cycle(&provider, at(7, 1)).await,
+            CycleReport::SessionExpired
+        );
+        assert_eq!(
+            reload(&engine).cycle(&provider, at(7, 2)).await,
+            CycleReport::SessionExpired
+        );
+        assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
+        assert_eq!(saved(&engine).session_expired_at, Some(at(7, 0)));
+        assert!(engine.snapshot().session_expired);
+        assert_eq!(
+            engine.snapshot().last_error,
+            Some(ErrorKind::SessionExpired)
+        );
+
+        provider.fail_reads(None);
+        assert!(matches!(
+            engine.cycle(&provider, at(7, 3)).await,
+            CycleReport::Waiting { .. }
+        ));
+        assert_eq!(saved(&engine).session_expired_at, None);
+        assert!(!engine.snapshot().session_expired);
+        assert_eq!(engine.snapshot().last_error, None);
+
+        provider.fail_reads(Some(ProviderError::Unauthorized));
+        engine.cycle(&provider, at(7, 4)).await;
+        assert_eq!(engine.notifier().sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn network_errors_are_reported_without_notifications() {
+        let engine = live();
+        let provider = working_days(at(8, 0));
+        provider.fail_reads(Some(network()));
+        for minute in 0..3 {
+            assert_eq!(
+                engine.cycle(&provider, at(8, minute)).await,
+                CycleReport::Failed(network())
+            );
+        }
+        assert!(engine.notifier().sent().is_empty());
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(engine.snapshot().last_error, Some(ErrorKind::Network));
+    }
+
+    #[tokio::test]
+    async fn saving_prunes_entries_older_than_two_weeks() {
+        let mut old = state(false);
+        let plan_entry = PlannedSign {
+            kind: SignKind::In,
+            theoretical: on(1, 8, 0) - Duration::days(20),
+            planned: on(1, 8, 0) - Duration::days(20),
+        };
+        let stale = SignRef::new(d(1) - Duration::days(20), 0, &plan_entry);
+        old.raise_decision(stale, DecisionReason::Missed, on(1, 9, 0));
+        let engine = engine_with(old);
+        engine.cycle(&working_days(at(8, 0)), at(8, 0)).await;
+        let state = saved(&engine);
+        assert!(state.pending.is_empty() && state.notified.is_empty());
+    }
+
+    // --- missed signs ------------------------------------------------------
+
+    fn missed_fixture(now: NaiveDateTime) -> FakeProvider {
+        // Yesterday only the entry was signed; today nothing yet.
+        working_days(now).with_signs(d(1), 1)
+    }
+
+    #[tokio::test]
+    async fn missed_signs_are_notified_once_and_persisted() {
+        let engine = live();
+        let provider = missed_fixture(at(8, 20));
+        let yesterday_exit = "2026-12-01T17:00-out".to_string();
+
+        let report = engine.check_missed(&provider, at(8, 20)).await.unwrap();
+        assert_eq!(
+            report,
+            MissedReport {
+                raised: vec![yesterday_exit.clone(), entry_id()],
+                missing: 2
+            }
+        );
+        assert_eq!(
+            engine.notifier().bodies(),
+            [
+                "Falta la salida de las 17:00 del 01/12.",
+                "Falta la entrada de las 08:00 de hoy."
+            ]
+        );
+        let again = engine.check_missed(&provider, at(9, 20)).await.unwrap();
+        assert!(again.raised.is_empty());
+        assert_eq!(again.missing, 2);
+        let restarted = reload(&engine);
+        restarted.check_missed(&provider, at(10, 20)).await.unwrap();
+        assert!(restarted.notifier().sent().is_empty());
+
+        let pending = saved(&restarted).pending;
+        assert_eq!(pending.len(), 2);
+        assert!(pending.iter().all(|p| p.reason == DecisionReason::Missed));
+        assert_eq!(provider.sign_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_decision_raised_by_the_cycle_is_not_raised_again_as_missed() {
+        let engine = live();
+        let provider = working_days(at(9, 30)).with_signs(d(1), 2);
+        engine.cycle(&provider, at(9, 30)).await;
+        let report = engine.check_missed(&provider, at(9, 31)).await.unwrap();
+        assert!(report.raised.is_empty());
+        assert_eq!(engine.notifier().sent().len(), 1);
+        assert_eq!(saved(&engine).pending.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_ignored_missed_sign_does_not_come_back() {
+        let engine = live();
+        let provider = missed_fixture(at(8, 20));
+        engine.check_missed(&provider, at(8, 20)).await.unwrap();
+        assert_eq!(
+            engine
+                .resolve(
+                    &provider,
+                    "2026-12-01T17:00-out",
+                    Resolution::Ignore,
+                    at(8, 21)
+                )
+                .await,
+            ResolveOutcome::Ignored
+        );
+        engine.check_missed(&provider, at(9, 20)).await.unwrap();
+        let pending = saved(&engine).pending;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, entry_id());
+        assert_eq!(engine.notifier().sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn missed_check_skips_today_when_paused() {
+        let mut paused = state(false);
+        paused.settings.paused_on = Some(d(2));
+        let engine = engine_with(paused);
+        let report = engine
+            .check_missed(&missed_fixture(at(8, 20)), at(8, 20))
+            .await
+            .unwrap();
+        assert_eq!(report.raised, ["2026-12-01T17:00-out"]);
+    }
+
+    #[tokio::test]
+    async fn missed_check_reports_an_expired_session_once() {
+        let engine = live();
+        let provider = missed_fixture(at(8, 20));
+        provider.fail_reads(Some(ProviderError::Unauthorized));
+        assert_eq!(
+            engine.check_missed(&provider, at(8, 20)).await,
+            Err(ErrorKind::SessionExpired)
+        );
+        assert_eq!(
+            engine.check_missed(&provider, at(9, 20)).await,
+            Err(ErrorKind::SessionExpired)
+        );
+        assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
+    }
+
+    // --- resolving decisions -----------------------------------------------
+
+    #[tokio::test]
+    async fn sign_now_on_a_decision_posts_once_and_removes_it() {
+        let engine = live();
+        let provider = working_days(at(9, 31));
+        engine.cycle(&provider, at(9, 30)).await;
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 31))
+                .await,
+            ResolveOutcome::Signed
+        );
+        assert_eq!(provider.sign_calls(), 1);
+        let state = saved(&engine);
+        assert!(state.pending.is_empty());
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+        assert_eq!(
+            engine.notifier().bodies().last().unwrap(),
+            "Entrada registrada 09:31"
+        );
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 32))
+                .await,
+            ResolveOutcome::NotFound
+        );
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn sign_now_on_a_decision_that_stays_unconfirmed_keeps_it_with_a_note() {
+        let engine = live();
+        let mut provider = working_days(at(9, 31));
+        provider.drop_signs = true;
+        engine.cycle(&provider, at(9, 30)).await;
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 31))
+                .await,
+            ResolveOutcome::Unconfirmed
+        );
+        assert_eq!(provider.sign_calls(), 1);
+        let decision = saved(&engine).decision(&entry_id()).cloned().unwrap();
+        assert_eq!(decision.reason, DecisionReason::Unconfirmed);
+        assert_eq!(
+            decision.note.as_deref(),
+            Some("Fichaje enviado a las 09:31 sin confirmar. Compruébalo en Woffu.")
+        );
+        // The scheduler leaves it to the user.
+        assert!(matches!(
+            engine.cycle(&provider, at(9, 32)).await,
+            CycleReport::Blocked(_)
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn sign_now_on_a_decision_in_dry_run_posts_nothing() {
+        let engine = engine_with(state(true));
+        let provider = working_days(at(9, 31));
+        engine.cycle(&provider, at(9, 30)).await;
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 31))
+                .await,
+            ResolveOutcome::WouldSign
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert!(saved(&engine).pending.is_empty());
+        assert_eq!(
+            engine.notifier().bodies().last().unwrap(),
+            "Puntual ficharía ahora: Entrada 09:31"
+        );
+    }
+
+    #[tokio::test]
+    async fn sign_now_refuses_another_day() {
+        let engine = live();
+        let provider = missed_fixture(at(8, 20));
+        engine.check_missed(&provider, at(8, 20)).await.unwrap();
+        assert_eq!(
+            engine
+                .resolve(
+                    &provider,
+                    "2026-12-01T17:00-out",
+                    Resolution::SignNow,
+                    at(8, 21)
+                )
+                .await,
+            ResolveOutcome::NotToday
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert!(saved(&engine).decision("2026-12-01T17:00-out").is_some());
+    }
+
+    #[tokio::test]
+    async fn sign_now_skips_a_sign_already_in_woffu() {
+        let engine = live();
+        let provider = working_days(at(9, 30));
+        engine.cycle(&provider, at(9, 30)).await;
+        let provider = provider.with_signs(d(2), 1);
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 31))
+                .await,
+            ResolveOutcome::AlreadyRegistered
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert!(saved(&engine).pending.is_empty());
+    }
+
+    #[tokio::test]
+    async fn sign_now_refuses_a_later_sign_while_an_earlier_one_is_missing() {
+        let engine = live();
+        let provider = working_days(at(17, 15));
+        engine.cycle(&provider, at(17, 15)).await;
+        assert_eq!(
+            engine
+                .resolve(&provider, &exit_id(), Resolution::SignNow, at(17, 16))
+                .await,
+            ResolveOutcome::OutOfOrder
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(17, 16))
+                .await,
+            ResolveOutcome::Signed
+        );
+        assert_eq!(
+            engine
+                .resolve(&provider, &exit_id(), Resolution::SignNow, at(17, 17))
+                .await,
+            ResolveOutcome::Signed
+        );
+        assert_eq!(provider.sign_calls(), 2);
+    }
+
+    #[tokio::test]
+    async fn resolving_an_unknown_decision_is_not_found() {
+        let engine = live();
+        let provider = working_days(at(9, 0));
+        assert_eq!(
+            engine
+                .resolve(&provider, "nope", Resolution::Ignore, at(9, 0))
+                .await,
+            ResolveOutcome::NotFound
+        );
+        assert_eq!(
+            engine
+                .resolve(&provider, "nope", Resolution::SignNow, at(9, 0))
+                .await,
+            ResolveOutcome::NotFound
+        );
+        assert_eq!(provider.sign_calls(), 0);
+    }
+
+    // --- manual sign -------------------------------------------------------
+
+    #[tokio::test]
+    async fn manual_sign_posts_once_and_verifies() {
+        let engine = live();
+        let provider = working_days(at(7, 40));
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::Signed {
+                kind: SignKind::In,
+                at: at(7, 40)
+            }
+        );
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(engine.notifier().bodies(), ["Entrada registrada 07:40"]);
+        // The scheduler sees the entry done and waits for the exit.
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Waiting {
+                kind: SignKind::Out,
+                ..
+            }
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn manual_sign_that_is_not_confirmed_becomes_a_decision() {
+        let engine = live();
+        let mut provider = working_days(at(7, 40));
+        provider.drop_signs = true;
+        provider.sign_error = Some(network());
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::Unconfirmed { kind: SignKind::In }
+        );
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(
+            saved(&engine).decision(&entry_id()).unwrap().reason,
+            DecisionReason::Unconfirmed
+        );
+        // The 08:00 entry is never posted automatically afterwards.
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Blocked(_)
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn manual_sign_in_dry_run_posts_nothing() {
+        let engine = engine_with(state(true));
+        let provider = working_days(at(7, 40));
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::WouldSign { kind: SignKind::In }
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(
+            engine.notifier().bodies(),
+            ["Puntual ficharía ahora: Entrada 07:40"]
+        );
+    }
+
+    #[tokio::test]
+    async fn manual_sign_with_an_expired_session_fails_and_notifies_once() {
+        let engine = live();
+        let provider = working_days(at(7, 40));
+        provider.fail_reads(Some(ProviderError::Unauthorized));
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::Failed {
+                error: ErrorKind::SessionExpired
+            }
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
+    }
+
+    #[tokio::test]
+    async fn concurrent_manual_and_scheduled_signs_post_once() {
+        for manual_first in [false, true] {
+            let engine = live();
+            let mut provider = working_days(at(8, 0));
+            provider.sign_delay = std::time::Duration::from_millis(30);
+            let (cycle, manual) = if manual_first {
+                let (manual, cycle) = tokio::join!(
+                    biased;
+                    engine.sign_now(&provider, at(8, 0)),
+                    engine.cycle(&provider, at(8, 0))
+                );
+                (cycle, manual)
+            } else {
+                tokio::join!(
+                    biased;
+                    engine.cycle(&provider, at(8, 0)),
+                    engine.sign_now(&provider, at(8, 0))
+                )
+            };
+            assert_eq!(provider.sign_calls(), 1, "manual first: {manual_first}");
+            assert_eq!(provider.signs.lock().unwrap()[&d(2)].len(), 1);
+            if manual_first {
+                assert!(matches!(manual, SignNowOutcome::Signed { .. }));
+                assert!(matches!(cycle, CycleReport::Waiting { .. }), "{cycle:?}");
+            } else {
+                assert!(matches!(cycle, CycleReport::Signed(_)));
+                assert_eq!(manual, SignNowOutcome::Busy);
+            }
+        }
+    }
+
+    // --- status, settings and loading ---------------------------------------
+
+    #[tokio::test]
+    async fn snapshot_shows_the_plan_next_sign_and_pending_count() {
+        let engine = live();
+        let provider = working_days(at(7, 30));
+        engine.cycle(&provider, at(7, 30)).await;
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.date, Some(d(2)));
+        assert_eq!(snapshot.checked_at, Some(at(7, 30)));
+        assert_eq!(snapshot.day, Some(DayKind::Working));
+        assert_eq!(snapshot.plan.len(), 2);
+        let next = snapshot.next_sign.clone().unwrap();
+        assert_eq!(
+            (next.kind, next.planned, next.status),
+            (SignKind::In, at(8, 0), EntryStatus::Planned)
+        );
+        assert_eq!(snapshot.pending_count, 0);
+        assert!(!snapshot.paused && !snapshot.dry_run && !snapshot.session_expired);
+        assert_eq!(snapshot.last_error, None);
+
+        engine.cycle(&provider, at(8, 0)).await;
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.plan[0].status, EntryStatus::Done);
+        assert_eq!(snapshot.next_sign.unwrap().kind, SignKind::Out);
+
+        let json = serde_json::to_value(engine.snapshot()).unwrap();
+        for key in [
+            "nextSign",
+            "pendingCount",
+            "dryRun",
+            "pausedOn",
+            "lastError",
+            "dayNames",
+        ] {
+            assert!(json.get(key).is_some(), "missing {key}");
+        }
+        let text = json.to_string();
+        assert!(!text.contains("seed") && !text.contains("token"));
+    }
+
+    #[tokio::test]
+    async fn snapshot_marks_dry_run_and_unconfirmed_entries() {
+        let engine = engine_with(state(true));
+        let provider = working_days(at(8, 0));
+        engine.cycle(&provider, at(8, 0)).await;
+        engine.cycle(&provider, at(8, 1)).await;
+        let snapshot = engine.snapshot();
+        assert!(snapshot.dry_run);
+        assert_eq!(snapshot.plan[0].status, EntryStatus::DryRun);
+        assert_eq!(snapshot.next_sign.unwrap().kind, SignKind::Out);
+
+        let engine = live();
+        let mut provider = working_days(at(8, 0));
+        provider.drop_signs = true;
+        engine.cycle(&provider, at(8, 0)).await;
+        engine.cycle(&provider, at(8, 1)).await;
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.plan[0].status, EntryStatus::Unconfirmed);
+        assert_eq!(snapshot.pending_count, 1);
+        assert_eq!(snapshot.pending[0].id, entry_id());
+    }
+
+    #[test]
+    fn settings_keep_the_seed_and_reject_invalid_windows() {
+        let engine = live();
+        let mut changed = engine.settings();
+        changed.seed = 1;
+        changed.sign_breaks = true;
+        changed.dry_run = false;
+        engine.set_settings(changed, at(9, 0)).unwrap();
+        let saved = saved(&engine).settings;
+        assert_eq!(saved.seed, 7);
+        assert!(saved.sign_breaks);
+        assert_eq!(engine.settings(), saved);
+
+        let mut invalid = engine.settings();
+        invalid.window.in_late = 5;
+        invalid.window.out_late = 1;
+        assert_eq!(
+            engine.set_settings(invalid, at(9, 1)),
+            Err(JitterError::OutLateBelowInLate)
+        );
+        assert_eq!(engine.settings(), saved);
+    }
+
+    #[test]
+    fn first_run_saves_a_fresh_dry_run_state_with_a_stable_seed() {
+        let (engine, error) = Engine::load(
+            MemoryStateStore::default(),
+            RecordingNotifier::default(),
+            fast(),
+        );
+        assert_eq!(error, None);
+        let first = saved(&engine);
+        assert!(first.settings.dry_run && first.settings.autostart);
+        assert_eq!(engine.store().save_count(), 1);
+        let restarted = reload(&engine);
+        assert_eq!(restarted.settings().seed, first.settings.seed);
+    }
+
+    #[test]
+    fn unreadable_state_starts_fresh_and_reports_why() {
+        let (engine, error) = Engine::load(
+            MemoryStateStore::failing_next_load(StateError::Corrupt("bad".into())),
+            RecordingNotifier::default(),
+            fast(),
+        );
+        assert_eq!(error, Some(StateError::Corrupt("bad".into())));
+        assert_eq!(saved(&engine).version, crate::domain::state::STATE_VERSION);
+        assert!(engine.settings().dry_run);
+    }
+
+    #[test]
+    fn random_seeds_differ() {
+        assert_ne!(random_seed(), random_seed());
+    }
+
+    #[test]
+    fn engine_futures_can_run_on_a_multi_threaded_runtime() {
+        fn assert_send<T: Send>(_: &T) {}
+        let engine = live();
+        let provider = working_days(at(8, 0));
+        assert_send(&engine.cycle(&provider, at(8, 0)));
+        assert_send(&engine.check_missed(&provider, at(8, 0)));
+        assert_send(&engine.resolve(&provider, "x", Resolution::Ignore, at(8, 0)));
+        assert_send(&engine.sign_now(&provider, at(8, 0)));
+        fn assert_sync<T: Send + Sync>() {}
+        assert_sync::<TestEngine>();
+    }
+}

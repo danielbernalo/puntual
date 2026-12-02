@@ -33,6 +33,23 @@ everything below is on `main`.
   and password, Microsoft sign-in and multi-factor authentication all work, and
   the resulting session is stored in the operating system keychain and removed
   on logout.
+- Scheduler core: each cycle signs today's next sign when it is due. Every
+  sign is written down as unconfirmed before it is sent, so a sign that could
+  not be confirmed (or an interrupted one) is never sent again on its own: it
+  becomes a decision for you. Manual and scheduled signs never run at the same
+  time.
+- Dry run, on by default: Puntual plans and notifies "Puntual ficharía ahora"
+  once per planned sign and never sends a sign.
+- Pending decisions for signs skipped while the computer was off or asleep,
+  for unconfirmed signs, and for missing signs of today and the previous
+  working day. Each is notified once, survives restarts, and can be signed now
+  (today's signs only, in order) or ignored.
+- An expired Woffu session is notified once until Puntual reads Woffu
+  successfully again; network errors are reported without notifications.
+- Pause automatic signing for today only.
+- Settings and decisions are saved in a local file, written atomically and
+  readable only by you on Linux and macOS. An unreadable file is set aside as
+  `.bak` and Puntual starts fresh. Entries older than two weeks are removed.
 
 ### Fixed
 
