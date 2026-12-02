@@ -1,0 +1,32 @@
+{
+  "comments": null,
+  "description": "ACME SPAIN",
+  "endTime": "17:00:00",
+  "initialEndTime": null,
+  "initialStartTime": "08:05:20",
+  "isEvent": false,
+  "isFlexible": false,
+  "isHoliday": false,
+  "isWeekend": false,
+  "officeName": "ACME HQ",
+  "scheduleFormatted": {
+    "resource": "_HoursFormatted",
+    "values": [
+      "8"
+    ]
+  },
+  "scheduleName": "ACME SPAIN",
+  "scheduleTime": 28800,
+  "startTime": "08:00:00",
+  "timeSpans": [
+    {
+      "endTime": "14:00:00",
+      "startTime": "08:00:00"
+    },
+    {
+      "endTime": "17:00:00",
+      "startTime": "15:00:00"
+    }
+  ],
+  "timetableName": null
+}

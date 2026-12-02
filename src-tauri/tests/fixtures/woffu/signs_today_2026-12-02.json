@@ -1,0 +1,30 @@
+[
+  {
+    "$id": "1",
+    "AgreementEventId": null,
+    "Code": null,
+    "Date": "2026-12-02T07:05:20.957",
+    "Deleted": false,
+    "DeviceId": "Mobile App",
+    "DeviceType": 2,
+    "IP": null,
+    "Latitude": null,
+    "Longitude": null,
+    "Outside": false,
+    "RequestId": null,
+    "ShortTime": "08:05:20",
+    "ShortTrueTime": "08:05:20",
+    "ShortValueTime": "08:05:20",
+    "SignEventId": "00000000-0000-4000-8000-000000000003",
+    "SignId": 1009,
+    "SignIn": null,
+    "SignStatus": 0,
+    "SignType": 0,
+    "Time": "08:05:20",
+    "TrueDate": "2026-12-02T08:05:20.957",
+    "UpdatedOn": null,
+    "UserId": 1000001,
+    "UtcTime": "07:05:20 +1",
+    "ValueTime": "08:05:20"
+  }
+]

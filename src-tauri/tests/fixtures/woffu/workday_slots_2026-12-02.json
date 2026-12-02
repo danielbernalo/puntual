@@ -1,0 +1,282 @@
+{
+  "diarySummaryWorkday": {
+    "absenceRemuneratedEffectiveTime": 0,
+    "absenceRemuneratedEffectiveTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "absenceRemuneratedNotEffectiveTime": 0,
+    "absenceRemuneratedNotEffectiveTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "absenceTime": 0,
+    "absenceTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "adjustedBreakTime": 0,
+    "adjustedBreakTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "adjustedTime": 0,
+    "adjustedTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "breakTime": 3600,
+    "breakTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "1"
+      ]
+    },
+    "comments": null,
+    "date": "2026-12-02",
+    "diarySummaryId": 1008,
+    "differenceTime": -28800,
+    "differenceTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "-8"
+      ]
+    },
+    "endTime": "17:00:00",
+    "endTime1": "14:00:00",
+    "endTime2": "17:00:00",
+    "endTime3": null,
+    "endTime4": null,
+    "isFlexible": false,
+    "isHoliday": false,
+    "isWeekend": false,
+    "jobTitleIdTime1": null,
+    "jobTitleIdTime2": null,
+    "jobTitleIdTime3": null,
+    "jobTitleIdTime4": null,
+    "minBreaksTime": null,
+    "minBreaksTimeFormatted": {
+      "resource": null,
+      "values": null
+    },
+    "notRecognizedTime": 0,
+    "notRecognizedTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "officeId": 1002,
+    "officeId1": null,
+    "officeId2": null,
+    "officeId3": null,
+    "officeId4": null,
+    "officeName": "ACME HQ",
+    "officeName1": null,
+    "officeName2": null,
+    "officeName3": null,
+    "officeName4": null,
+    "presenceRemuneratedTime": 0,
+    "presenceRemuneratedTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "presenceTime": 0,
+    "presenceTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "scheduleId": 1003,
+    "scheduleName": "ACME SPAIN",
+    "scheduleTime": 28800,
+    "scheduleTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "8"
+      ]
+    },
+    "shift": null,
+    "showTrueHours": true,
+    "startTime": "08:00:00",
+    "startTime2": "15:00:00",
+    "startTime3": null,
+    "startTime4": null,
+    "timetableName": null,
+    "totalNoLimitsTime": 0,
+    "useSign": true,
+    "userId": 1000001,
+    "workedExtraCompensableTime": 0,
+    "workedExtraCompensableTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "workedExtraTime": 0,
+    "workedNightTime": 0,
+    "workedNightTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "workedOrdinaryTime": 0,
+    "workedOrdinaryTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "workedTime": 0,
+    "workedTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "0"
+      ]
+    },
+    "workingPresenceTime": 28800,
+    "workingPresenceTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "8"
+      ]
+    },
+    "workingTime": 28800,
+    "workingTimeFormatted": {
+      "resource": "_HoursFormatted",
+      "values": [
+        "8"
+      ]
+    }
+  },
+  "signSlots": [
+    {
+      "in": {
+        "agreementEventId": null,
+        "code": null,
+        "date": "2026-12-02T07:05:20.957",
+        "deleted": false,
+        "deviceId": "Mobile App",
+        "deviceType": 2,
+        "ip": null,
+        "latitude": null,
+        "longitude": null,
+        "outside": false,
+        "requestId": null,
+        "shortTime": "08:05:20",
+        "shortTrueTime": "08:05:20",
+        "shortValueTime": "08:05:20",
+        "signEventId": "00000000-0000-4000-8000-000000000003",
+        "signId": 1009,
+        "signIn": true,
+        "signStatus": 0,
+        "signType": 0,
+        "time": "08:05:20",
+        "trueDate": "2026-12-02T08:05:20.957",
+        "updatedOn": null,
+        "userId": 1000001,
+        "utcTime": "07:05:20 +1",
+        "valueTime": "08:05:20"
+      },
+      "motive": null,
+      "out": {
+        "agreementEventId": null,
+        "code": null,
+        "date": "2026-12-02T14:00:00",
+        "deleted": false,
+        "deviceId": null,
+        "deviceType": 0,
+        "ip": null,
+        "latitude": null,
+        "longitude": null,
+        "outside": null,
+        "requestId": null,
+        "shortTime": "14:00:00",
+        "shortTrueTime": "14:00:00",
+        "shortValueTime": "14:00:00",
+        "signEventId": null,
+        "signId": 1010,
+        "signIn": false,
+        "signStatus": 0,
+        "signType": 1,
+        "time": "14:00:00",
+        "trueDate": "2026-12-02T14:00:00",
+        "updatedOn": null,
+        "userId": 1000001,
+        "utcTime": "14:00:00 +0",
+        "valueTime": "14:00:00"
+      }
+    },
+    {
+      "in": {
+        "agreementEventId": null,
+        "code": null,
+        "date": "2026-12-02T15:00:00",
+        "deleted": false,
+        "deviceId": null,
+        "deviceType": 0,
+        "ip": null,
+        "latitude": null,
+        "longitude": null,
+        "outside": null,
+        "requestId": null,
+        "shortTime": "15:00:00",
+        "shortTrueTime": "15:00:00",
+        "shortValueTime": "15:00:00",
+        "signEventId": null,
+        "signId": 1010,
+        "signIn": true,
+        "signStatus": 0,
+        "signType": 1,
+        "time": "15:00:00",
+        "trueDate": "2026-12-02T15:00:00",
+        "updatedOn": null,
+        "userId": 1000001,
+        "utcTime": "15:00:00 +0",
+        "valueTime": "15:00:00"
+      },
+      "motive": null,
+      "out": {
+        "agreementEventId": null,
+        "code": null,
+        "date": "2026-12-02T17:00:00",
+        "deleted": false,
+        "deviceId": null,
+        "deviceType": 0,
+        "ip": null,
+        "latitude": null,
+        "longitude": null,
+        "outside": null,
+        "requestId": null,
+        "shortTime": "17:00:00",
+        "shortTrueTime": "17:00:00",
+        "shortValueTime": "17:00:00",
+        "signEventId": null,
+        "signId": 1010,
+        "signIn": false,
+        "signStatus": 0,
+        "signType": 1,
+        "time": "17:00:00",
+        "trueDate": "2026-12-02T17:00:00",
+        "updatedOn": null,
+        "userId": 1000001,
+        "utcTime": "17:00:00 +0",
+        "valueTime": "17:00:00"
+      }
+    }
+  ]
+}

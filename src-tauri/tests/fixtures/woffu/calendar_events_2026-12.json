@@ -1,0 +1,1872 @@
+[
+  {
+    "$id": "364",
+    "Calendar": {
+      "$id": "365",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-11-30T00:00:00.000",
+    "Department": {
+      "$id": "366",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "367",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "372",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "368",
+      "BreakTimeFormatted": {
+        "$id": "369",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "370",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "371",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "373",
+    "Calendar": {
+      "$id": "374",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-01T00:00:00.000",
+    "Department": {
+      "$id": "375",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "376",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "381",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "377",
+      "BreakTimeFormatted": {
+        "$id": "378",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "379",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "380",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "382",
+    "Calendar": {
+      "$id": "383",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-02T00:00:00.000",
+    "Department": {
+      "$id": "384",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "385",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "390",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "386",
+      "BreakTimeFormatted": {
+        "$id": "387",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "388",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "389",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "391",
+    "Calendar": {
+      "$id": "392",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-03T00:00:00.000",
+    "Department": {
+      "$id": "393",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "394",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "399",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "395",
+      "BreakTimeFormatted": {
+        "$id": "396",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "397",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "398",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "400",
+    "Calendar": {
+      "$id": "401",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-04T00:00:00.000",
+    "Department": {
+      "$id": "402",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "403",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "408",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "404",
+      "BreakTimeFormatted": {
+        "$id": "405",
+        "Resource": "_HoursMinutesFormatted",
+        "Values": [
+          "0",
+          "30"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "406",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "7"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "407",
+          "EndTime": "15:30:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "409",
+    "Calendar": {
+      "$id": "410",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-05T00:00:00.000",
+    "Department": {
+      "$id": "411",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "412",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "413",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "414",
+    "Calendar": {
+      "$id": "415",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-06T00:00:00.000",
+    "Department": {
+      "$id": "416",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "417",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "418",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "419",
+    "Calendar": {
+      "$id": "420",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": true,
+      "HolidayNames": [
+        "Lunes siguiente al Día de la Constitución Española"
+      ]
+    },
+    "Date": "2026-12-07T00:00:00.000",
+    "Department": {
+      "$id": "421",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "422",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "423",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "424",
+    "Calendar": {
+      "$id": "425",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": true,
+      "HolidayNames": [
+        "Inmaculada Concepción"
+      ]
+    },
+    "Date": "2026-12-08T00:00:00.000",
+    "Department": {
+      "$id": "426",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "427",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "428",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "429",
+    "Calendar": {
+      "$id": "430",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-09T00:00:00.000",
+    "Department": {
+      "$id": "431",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "432",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "437",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "433",
+      "BreakTimeFormatted": {
+        "$id": "434",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "435",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "436",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "438",
+    "Calendar": {
+      "$id": "439",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-10T00:00:00.000",
+    "Department": {
+      "$id": "440",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "441",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "446",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "442",
+      "BreakTimeFormatted": {
+        "$id": "443",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "444",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "445",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "447",
+    "Calendar": {
+      "$id": "448",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-11T00:00:00.000",
+    "Department": {
+      "$id": "449",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "450",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "455",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "451",
+      "BreakTimeFormatted": {
+        "$id": "452",
+        "Resource": "_HoursMinutesFormatted",
+        "Values": [
+          "0",
+          "30"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "453",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "7"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "454",
+          "EndTime": "15:30:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "456",
+    "Calendar": {
+      "$id": "457",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-12T00:00:00.000",
+    "Department": {
+      "$id": "458",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "459",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "460",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "461",
+    "Calendar": {
+      "$id": "462",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-13T00:00:00.000",
+    "Department": {
+      "$id": "463",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "464",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "465",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "466",
+    "Calendar": {
+      "$id": "467",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-14T00:00:00.000",
+    "Department": {
+      "$id": "468",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "469",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "474",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "470",
+      "BreakTimeFormatted": {
+        "$id": "471",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "472",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "473",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "475",
+    "Calendar": {
+      "$id": "476",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-15T00:00:00.000",
+    "Department": {
+      "$id": "477",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "478",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "483",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "479",
+      "BreakTimeFormatted": {
+        "$id": "480",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "481",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "482",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "484",
+    "Calendar": {
+      "$id": "485",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-16T00:00:00.000",
+    "Department": {
+      "$id": "486",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "487",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "492",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "488",
+      "BreakTimeFormatted": {
+        "$id": "489",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "490",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "491",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "493",
+    "Calendar": {
+      "$id": "494",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-17T00:00:00.000",
+    "Department": {
+      "$id": "495",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "496",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "501",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "497",
+      "BreakTimeFormatted": {
+        "$id": "498",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "499",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "500",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "502",
+    "Calendar": {
+      "$id": "503",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-18T00:00:00.000",
+    "Department": {
+      "$id": "504",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "505",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "510",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "506",
+      "BreakTimeFormatted": {
+        "$id": "507",
+        "Resource": "_HoursMinutesFormatted",
+        "Values": [
+          "0",
+          "30"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "508",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "7"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "509",
+          "EndTime": "15:30:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "511",
+    "Calendar": {
+      "$id": "512",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-19T00:00:00.000",
+    "Department": {
+      "$id": "513",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "514",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "515",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "516",
+    "Calendar": {
+      "$id": "517",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-20T00:00:00.000",
+    "Department": {
+      "$id": "518",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "519",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "520",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "521",
+    "Calendar": {
+      "$id": "522",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-21T00:00:00.000",
+    "Department": {
+      "$id": "523",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "524",
+      "AbsenceEvents": [
+        {
+          "$id": "525",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "526",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "531",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "527",
+      "BreakTimeFormatted": {
+        "$id": "528",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "529",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "530",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "532",
+    "Calendar": {
+      "$id": "533",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-22T00:00:00.000",
+    "Department": {
+      "$id": "534",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "535",
+      "AbsenceEvents": [
+        {
+          "$id": "536",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "537",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "542",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "538",
+      "BreakTimeFormatted": {
+        "$id": "539",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "540",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "541",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "543",
+    "Calendar": {
+      "$id": "544",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-23T00:00:00.000",
+    "Department": {
+      "$id": "545",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "546",
+      "AbsenceEvents": [
+        {
+          "$id": "547",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "548",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "553",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "549",
+      "BreakTimeFormatted": {
+        "$id": "550",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "551",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "552",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "554",
+    "Calendar": {
+      "$id": "555",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-24T00:00:00.000",
+    "Department": {
+      "$id": "556",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "557",
+      "AbsenceEvents": [
+        {
+          "$id": "558",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "559",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "564",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "560",
+      "BreakTimeFormatted": {
+        "$id": "561",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "562",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "563",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "565",
+    "Calendar": {
+      "$id": "566",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": true,
+      "HolidayNames": [
+        "Natividad del Señor"
+      ]
+    },
+    "Date": "2026-12-25T00:00:00.000",
+    "Department": {
+      "$id": "567",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "568",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "569",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "570",
+    "Calendar": {
+      "$id": "571",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-26T00:00:00.000",
+    "Department": {
+      "$id": "572",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "573",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "574",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "2841",
+    "Calendar": {
+      "$id": "2842",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-27T00:00:00.000",
+    "Department": {
+      "$id": "2843",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "2844",
+      "AbsenceEvents": [],
+      "AbsenceEventsDuration": 3,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": true,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "2845",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": null,
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "2846",
+    "Calendar": {
+      "$id": "2847",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-28T00:00:00.000",
+    "Department": {
+      "$id": "2848",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "2849",
+      "AbsenceEvents": [
+        {
+          "$id": "2850",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "2851",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "2856",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "2852",
+      "BreakTimeFormatted": {
+        "$id": "2853",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "2854",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "2855",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "2857",
+    "Calendar": {
+      "$id": "2858",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-29T00:00:00.000",
+    "Department": {
+      "$id": "2859",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "2860",
+      "AbsenceEvents": [
+        {
+          "$id": "2861",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "2862",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "2867",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "2863",
+      "BreakTimeFormatted": {
+        "$id": "2864",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "2865",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "2866",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "2868",
+    "Calendar": {
+      "$id": "2869",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-30T00:00:00.000",
+    "Department": {
+      "$id": "2870",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "2871",
+      "AbsenceEvents": [
+        {
+          "$id": "2872",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "2873",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "2878",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "2874",
+      "BreakTimeFormatted": {
+        "$id": "2875",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "2876",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "2877",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  },
+  {
+    "$id": "2879",
+    "Calendar": {
+      "$id": "2880",
+      "EventNames": [],
+      "HasEvent": false,
+      "HasHoliday": false,
+      "HolidayNames": []
+    },
+    "Date": "2026-12-31T00:00:00.000",
+    "Department": {
+      "$id": "2881",
+      "Name": "ACME HQ"
+    },
+    "Event": {
+      "$id": "2882",
+      "AbsenceEvents": [
+        {
+          "$id": "2883",
+          "AgreementEvent": "_VacationTypeVacation",
+          "EndDate": "2026-12-31T00:00:00.000",
+          "EndTime": null,
+          "EventDuration": 1,
+          "QuantityPerDayFormatted": null,
+          "RequestedFormatted": {
+            "$id": "2884",
+            "Resource": "_DaysFormatted",
+            "Values": [
+              "8"
+            ]
+          },
+          "RequestedTimeFormatted": null,
+          "StartDate": "2026-12-21T00:00:00.000",
+          "StartTime": null
+        }
+      ],
+      "AbsenceEventsDuration": 1,
+      "AbsencePendingEvents": [],
+      "AbsencePendingEventsDuration": 3,
+      "PresenceEvents": [],
+      "PresenceEventsDuration": 3,
+      "PresencePendingEvents": [],
+      "PresencePendingEventsDuration": 3
+    },
+    "IsWeekend": false,
+    "JobTitles": [],
+    "Offices": [
+      {
+        "$id": "2889",
+        "Name": "ACME HQ"
+      }
+    ],
+    "Schedule": {
+      "$id": "2885",
+      "BreakTimeFormatted": {
+        "$id": "2886",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "1"
+        ]
+      },
+      "IsFlexible": false,
+      "Name": "ACME SPAIN",
+      "ScheduleTimeFormatted": {
+        "$id": "2887",
+        "Resource": "_HoursFormatted",
+        "Values": [
+          "8"
+        ]
+      },
+      "TimeSlots": [
+        {
+          "$id": "2888",
+          "EndTime": "17:00:00",
+          "StartTime": "08:00:00"
+        }
+      ]
+    },
+    "Shift": null,
+    "Timetable": null
+  }
+]

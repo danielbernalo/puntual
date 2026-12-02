@@ -26,6 +26,9 @@ serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "time"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "http2"] }
+base64 = "0.23.1"
+keyring = { version = "4.2.0", features = ["apple-native-keyring-store"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -37,5 +40,4 @@ panic = "abort"
 strip = true
 
 [dev-dependencies]
-base64 = "0.23.1"
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "http2"] }
+wiremock = "0.6.5"
