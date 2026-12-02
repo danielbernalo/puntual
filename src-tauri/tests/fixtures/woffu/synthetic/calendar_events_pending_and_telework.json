@@ -1,0 +1,47 @@
+[
+  {
+    "$id": "3",
+    "Calendar": { "$id": "4", "EventNames": [], "HasEvent": false, "HasHoliday": false, "HolidayNames": [] },
+    "Date": "2026-12-11T00:00:00.000",
+    "Event": {
+      "$id": "5",
+      "AbsenceEvents": [],
+      "AbsencePendingEvents": [
+        { "$id": "6", "AgreementEvent": "_VacationTypeOthers", "StartDate": "2026-12-11T00:00:00.000" }
+      ],
+      "PresenceEvents": [],
+      "PresencePendingEvents": []
+    },
+    "IsWeekend": false
+  },
+  {
+    "$id": "7",
+    "Calendar": { "$id": "8", "EventNames": ["Company offsite"], "HasEvent": true, "HasHoliday": false, "HolidayNames": [] },
+    "Date": "2026-12-10T00:00:00.000",
+    "Event": {
+      "$id": "9",
+      "AbsenceEvents": [],
+      "AbsencePendingEvents": [],
+      "PresenceEvents": [
+        { "$id": "10", "AgreementEvent": "_PresenceTypeTelework", "StartDate": "2026-12-10T00:00:00.000" }
+      ],
+      "PresencePendingEvents": []
+    },
+    "IsWeekend": false
+  },
+  {
+    "$id": "11",
+    "Calendar": null,
+    "Date": "2026-12-09T00:00:00.000",
+    "Event": {
+      "$id": "12",
+      "AbsenceEvents": null,
+      "AbsencePendingEvents": [],
+      "PresenceEvents": [
+        { "$id": "13", "AgreementEvent": "_PresenceTypeTelework", "StartDate": "2026-12-09T00:00:00.000" }
+      ],
+      "PresencePendingEvents": []
+    },
+    "IsWeekend": false
+  }
+]

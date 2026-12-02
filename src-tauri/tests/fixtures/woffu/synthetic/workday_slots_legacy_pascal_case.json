@@ -1,0 +1,26 @@
+{
+  "DiarySummaryWorkday": {
+    "StartTime": "09:00:00",
+    "EndTime1": "13:00:00",
+    "StartTime2": "14:00:00",
+    "EndTime2": null,
+    "StartTime3": null,
+    "EndTime3": null,
+    "StartTime4": null,
+    "EndTime4": null
+  },
+  "SignSlots": [
+    {
+      "$id": "1",
+      "In": { "$id": "2", "SignType": 0, "SignIn": true, "TrueDate": "2026-12-03T09:01:02.5" },
+      "Out": { "$id": "3", "SignType": 1, "SignIn": false, "TrueDate": "2026-12-03T13:00:00" },
+      "Motive": { "$id": "4", "Name": null }
+    },
+    {
+      "$id": "5",
+      "In": null,
+      "Out": { "$id": "6", "SignType": 0, "SignIn": false, "TrueDate": "2026-12-03T08:30:00" },
+      "Motive": null
+    }
+  ]
+}
