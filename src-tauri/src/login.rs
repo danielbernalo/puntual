@@ -199,50 +199,103 @@ pub async fn open_woffu_login(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// What one look at the login window found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginPoll<T> {
+    Pending,
+    /// The user closed the window.
+    Closed,
+    Done(T),
+}
+
+/// How watching the login window ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginWatch<T> {
+    Closed,
+    Done(T),
+    /// Nothing finished within the timeout.
+    TimedOut,
+}
+
+impl<T> LoginWatch<T> {
+    /// The `login-failed` payload this end calls for, if any.
+    pub fn failure(&self) -> Option<LoginFailure> {
+        match self {
+            Self::TimedOut => Some(LoginFailure::Timeout),
+            Self::Closed | Self::Done(_) => None,
+        }
+    }
+}
+
+/// Calls `poll` every `interval` until it reports the window closed or the
+/// login done, or until `timeout` has passed.
+pub async fn watch_until<T>(
+    timeout: Duration,
+    interval: Duration,
+    mut poll: impl FnMut() -> LoginPoll<T>,
+) -> LoginWatch<T> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    while tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(interval).await;
+        match poll() {
+            LoginPoll::Pending => {}
+            LoginPoll::Closed => return LoginWatch::Closed,
+            LoginPoll::Done(found) => return LoginWatch::Done(found),
+        }
+    }
+    LoginWatch::TimedOut
+}
+
 /// Polls the login window until the session cookie shows up (then saves it and
 /// closes the window), the user closes the window, or the timeout passes (then
-/// closes the window, as nothing would pick up a later login). Cookies are read
-/// only here: on Windows `cookies()` deadlocks when called from a synchronous
-/// command or the main thread.
+/// reports it and closes the window, as nothing would pick up a later login).
+/// Cookies are read only here: on Windows `cookies()` deadlocks when called
+/// from a synchronous command or the main thread.
 async fn watch_login(app: AppHandle, window: WebviewWindow, closed: Arc<AtomicBool>) {
-    let deadline = tokio::time::Instant::now() + LOGIN_TIMEOUT;
-    while tokio::time::Instant::now() < deadline {
-        tokio::time::sleep(POLL_INTERVAL).await;
+    let watched = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || {
         if closed.load(Ordering::Relaxed) {
-            return;
+            return LoginPoll::Closed;
         }
         let (Ok(cookies), Ok(url)) = (window.cookies(), window.url()) else {
-            continue;
+            return LoginPoll::Pending;
         };
         let views: Vec<CookieView<'_>> = cookies
             .iter()
             .map(|c| (c.name(), c.value(), c.domain().unwrap_or_default()))
             .collect();
-        let Some(session) = login_completion(&views, url.as_str(), Utc::now()) else {
-            continue;
-        };
-
-        let saved =
-            tauri::async_runtime::spawn_blocking(move || KeychainCredentialStore.save(&session))
-                .await;
-        match saved {
-            Ok(Ok(())) => {
-                let _ = app.emit(SESSION_CHANGED_EVENT, ());
-            }
-            Ok(Err(error)) => {
-                eprintln!("puntual: could not save the Woffu session: {error}");
-                let _ = app.emit(LOGIN_FAILED_EVENT, LoginFailure::from_save_error(&error));
-            }
-            Err(_) => {
-                eprintln!("puntual: the keychain task failed while saving the session");
-                let _ = app.emit(LOGIN_FAILED_EVENT, LoginFailure::KeychainUnavailable);
-            }
-        }
-        let _ = window.close();
-        return;
+        login_completion(&views, url.as_str(), Utc::now())
+            .map_or(LoginPoll::Pending, LoginPoll::Done)
+    })
+    .await;
+    if let Some(failure) = watched.failure() {
+        let _ = app.emit(LOGIN_FAILED_EVENT, failure);
     }
-    let _ = app.emit(LOGIN_FAILED_EVENT, LoginFailure::Timeout);
-    let _ = window.close();
+    match watched {
+        LoginWatch::Closed => {}
+        LoginWatch::TimedOut => {
+            let _ = window.close();
+        }
+        LoginWatch::Done(session) => {
+            let saved = tauri::async_runtime::spawn_blocking(move || {
+                KeychainCredentialStore.save(&session)
+            })
+            .await;
+            match saved {
+                Ok(Ok(())) => {
+                    let _ = app.emit(SESSION_CHANGED_EVENT, ());
+                }
+                Ok(Err(error)) => {
+                    eprintln!("puntual: could not save the Woffu session: {error}");
+                    let _ = app.emit(LOGIN_FAILED_EVENT, LoginFailure::from_save_error(&error));
+                }
+                Err(_) => {
+                    eprintln!("puntual: the keychain task failed while saving the session");
+                    let _ = app.emit(LOGIN_FAILED_EVENT, LoginFailure::KeychainUnavailable);
+                }
+            }
+            let _ = window.close();
+        }
+    }
 }
 
 /// Async so the keychain read (which may wait on an unlock prompt) never blocks
@@ -517,6 +570,41 @@ mod tests {
         assert_eq!(none.error, None);
         let serialized = serde_json::to_value(&none).unwrap();
         assert!(serialized.get("error").is_none(), "{serialized}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_not_finished_in_time_times_out_and_reports_it() {
+        let start = tokio::time::Instant::now();
+        let mut polls = 0;
+        let watched = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || {
+            polls += 1;
+            LoginPoll::<()>::Pending
+        })
+        .await;
+        assert_eq!(watched, LoginWatch::TimedOut);
+        assert_eq!(watched.failure(), Some(LoginFailure::Timeout));
+        assert_eq!(start.elapsed(), LOGIN_TIMEOUT);
+        assert_eq!(polls, 15 * 60);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_finished_or_closed_login_stops_watching_without_a_failure() {
+        let mut polls = 0;
+        let watched = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || {
+            polls += 1;
+            if polls < 3 {
+                LoginPoll::Pending
+            } else {
+                LoginPoll::Done("session")
+            }
+        })
+        .await;
+        assert_eq!(watched, LoginWatch::Done("session"));
+        assert_eq!(watched.failure(), None);
+
+        let closed = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || LoginPoll::<()>::Closed).await;
+        assert_eq!(closed, LoginWatch::Closed);
+        assert_eq!(closed.failure(), None);
     }
 
     #[test]
