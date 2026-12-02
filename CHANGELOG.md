@@ -43,7 +43,8 @@ everything below is on `main`.
 - Pending decisions for signs skipped while the computer was off or asleep,
   for unconfirmed signs, and for missing signs of today and the previous
   working day. Each is notified once, survives restarts, and can be signed now
-  (today's signs only, in order) or ignored.
+  (today's signs only, in order) or ignored. Registering a missed sign at its
+  planned time instead is not available yet.
 - An expired Woffu session is notified once until Puntual reads Woffu
   successfully again; network errors are reported without notifications.
 - Pause automatic signing for today only.
@@ -76,7 +77,6 @@ everything below is on `main`.
 - A Woffu login that is not finished within 15 minutes now reports a timeout
   instead of closing the window silently, and a keychain that cannot be read is
   reported as such instead of looking like you are signed out.
-
 - A settings file that exists but cannot be read (for example while another
   program holds it open) is no longer replaced by a fresh one. Puntual runs on
   safe defaults (dry run) without saving anything until the next start, and
