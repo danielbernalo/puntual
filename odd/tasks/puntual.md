@@ -14,12 +14,13 @@ Plan: `~/.claude/plans/vamos-a-crear-un-agile-creek-of-3f727523-2cf0-405c-acec-8
 - S6: Catch-up decision (user choice "Notificar y preguntar"): if the PC was off/asleep at the scheduled time, never sign a past time blindly; create a pending decision (sign now / register theoretical / ignore) + notification.
 - S7: UI = tray popover style "A", palette "Azul Woffu familiar" (#2563EB accent, #4CAF7D progress), Tailwind v4 + shadcn/ui ("shadcn/ui + Tailwind v4").
 - S8: "repositorio publico open source" — MIT license, README with unofficial/legal disclaimer. Public repo creation and push only after explicit user confirmation.
+- S9: Auth (user, verbatim): "tienes que abrir una url, que redireccione y asi crea la cookie o token o l oqu sea necesario, mucha gente inicia con microsoft oauth otros con usuario contraena, que dices de abrir un localhost:puerto con el login?" — decision: localhost OAuth callback is not possible (Puntual is not a registered OAuth client; cookie domain mismatch). Instead an in-app Tauri webview opens the real Woffu login (password, Microsoft OAuth, MFA) and Puntual reads the `woffu.token` cookie via `WebviewWindow::cookies()`; re-open on expiry. Replaces the password flow from the plan.
 
 ## Tasks
 
 | ID | Specs | Route | Status | Evidence |
 |---|---|---|---|---|
-| T0 | S1,S2,S5 | inline | blocked: needs user Woffu credentials (read-only spike) | — |
+| T0 | S1,S2,S5,S9 | inline | spike ready (`cargo run --example woffu_dump`); waiting for user to run it with WOFFU_TOKEN + WOFFU_HOST | builds; rejects non-woffu host |
 | T1 | S3,S8 | inline | done, commit 78b6588 | pnpm test 1 passed; pnpm build ok; cargo fmt/clippy clean |
 | T2a | S2,S4,S5,S6 | inline (TDD) | done, commit 50256c4 (assess: medium, under_budget) | RED 23 failed → GREEN 23 passed |
 | T2b | S1,S4,S6 | inline (TDD) | done (ports + tick + detect_missed) | RED 12 failed → GREEN 35 passed; clippy clean |
@@ -42,3 +43,4 @@ T0 spike CLI · T1 scaffold/CI/license/README · T2 domain+application · T3 Wof
 - L7 (2026-12-02): T2a domain via TDD — RED: 23 failed (todo!), GREEN: 23 passed. Decisions: vacation detected by absence name ("vacacion"/"vacation"); contiguous slots merged; jitter at second granularity, triangular distribution, splitmix64 over seed+date; signs_done count drives next action (Woffu toggle). Next: T2b ports + application, then T0 spike needs user's Woffu credentials.
 - L8 (2026-12-02, user): commit identity "Daniel Bernal <danielbernal@nuevoeste.com>" (repo-local config). Engram mirror pending: mem_save returned ambiguous_project (session rooted at parent dir).
 - L9 (2026-12-02): T2b — TimeTrackingProvider port (async, toggle sign), tick() use case (non-working skip, wait, sign+verify without POST retry, NeedsDecision past catch-up), detect_missed() for today + previous working day (10-day lookback). Next: T0 spike (needs credentials) → T3 adapter; T4/T5 can proceed in parallel.
+- L10 (2026-12-02): S9 added (webview login). T0 spike example written: GET-only dump of users, workday, schedules, workday slots (today/yesterday), workdaylite, calendar-events, signs, signs/slots, diaries/presence; redacts personal keys; output woffu-dump/ (git-ignored). reqwest/base64 are dev-deps until T3.
