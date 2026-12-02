@@ -1,8 +1,12 @@
 //! OS keychain credential store: macOS Keychain, Windows Credential Manager or the
 //! Secret Service on Linux (via `keyring`'s v1 API, which picks the native store).
 //!
-//! The session is stored as JSON `{"host": "...", "token": "..."}` under service
-//! [`SERVICE`] and user [`USER`]. Errors never include the stored token.
+//! The session is stored as UTF-8 JSON `{"host": "...", "token": "..."}` under
+//! service [`SERVICE`] and user [`USER`]. Errors never include the stored token.
+//!
+//! The JSON is written as raw bytes (`set_secret`), not as a password: Windows
+//! stores passwords as UTF-16, which halves its [`MAX_SECRET_BYTES`] blob limit
+//! to 1280 characters and would reject long Woffu tokens.
 
 use std::borrow::Cow;
 
@@ -12,6 +16,10 @@ use crate::ports::{CredentialError, CredentialStore, StoredSession};
 
 pub const SERVICE: &str = "dev.puntual.app";
 pub const USER: &str = "woffu-session";
+
+/// Largest secret the strictest backend accepts: Windows Credential Manager's
+/// `CRED_MAX_CREDENTIAL_BLOB_SIZE`. macOS and the Secret Service allow more.
+pub const MAX_SECRET_BYTES: usize = 2560;
 
 /// [`CredentialStore`] backed by the OS keychain.
 #[derive(Debug, Default, Clone, Copy)]
@@ -25,12 +33,12 @@ impl KeychainCredentialStore {
 
 impl CredentialStore for KeychainCredentialStore {
     fn load(&self) -> Result<Option<StoredSession>, CredentialError> {
-        load_result(Self::entry()?.get_password())
+        load_result(Self::entry()?.get_secret())
     }
 
     fn save(&self, session: &StoredSession) -> Result<(), CredentialError> {
         Self::entry()?
-            .set_password(&encode(session))
+            .set_secret(&encode(session))
             .map_err(map_error)
     }
 
@@ -45,24 +53,26 @@ struct Record<'a> {
     token: Cow<'a, str>,
 }
 
-fn encode(session: &StoredSession) -> String {
+fn encode(session: &StoredSession) -> Vec<u8> {
     let record = Record {
         host: Cow::Borrowed(&session.host),
         token: Cow::Borrowed(&session.token),
     };
-    serde_json::to_string(&record).expect("a record of two strings always serializes")
+    serde_json::to_vec(&record).expect("a record of two strings always serializes")
 }
 
-/// Parse errors are dropped on purpose: they may quote the stored token.
-fn decode(json: &str) -> Result<StoredSession, CredentialError> {
-    let record: Record<'_> = serde_json::from_str(json).map_err(|_| CredentialError::Malformed)?;
+/// Parse errors (invalid UTF-8 included) are dropped on purpose: they may quote
+/// the stored token.
+fn decode(json: &[u8]) -> Result<StoredSession, CredentialError> {
+    let record: Record<'_> =
+        serde_json::from_slice(json).map_err(|_| CredentialError::Malformed)?;
     Ok(StoredSession {
         host: record.host.into_owned(),
         token: record.token.into_owned(),
     })
 }
 
-fn load_result(read: keyring::Result<String>) -> Result<Option<StoredSession>, CredentialError> {
+fn load_result(read: keyring::Result<Vec<u8>>) -> Result<Option<StoredSession>, CredentialError> {
     match read {
         Ok(json) => decode(&json).map(Some),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -110,7 +120,7 @@ mod tests {
 
     #[test]
     fn encodes_host_and_token_as_json() {
-        let value: serde_json::Value = serde_json::from_str(&encode(&session())).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&encode(&session())).unwrap();
         assert_eq!(value, json!({"host": "acme.woffu.com", "token": TOKEN}));
     }
 
@@ -120,12 +130,35 @@ mod tests {
     }
 
     #[test]
+    fn a_long_token_fits_the_smallest_backend_limit() {
+        // ~2 KB JWTs are common when the token carries role or permission claims.
+        let long = StoredSession {
+            host: "acme.woffu.com".into(),
+            token: "a".repeat(2048),
+        };
+        let secret = encode(&long);
+        assert!(
+            secret.len() <= MAX_SECRET_BYTES,
+            "{} bytes exceed the {MAX_SECRET_BYTES}-byte limit",
+            secret.len()
+        );
+        assert_eq!(load_result(Ok(secret)), Ok(Some(long)));
+    }
+
+    #[test]
     fn malformed_json_is_rejected_without_echoing_it() {
         let stored = format!("{{\"host\": \"acme.woffu.com\", \"tok\": \"{TOKEN}\"}}");
-        let error = decode(&stored).unwrap_err();
+        let error = decode(stored.as_bytes()).unwrap_err();
         assert_eq!(error, CredentialError::Malformed);
         assert!(!error.to_string().contains(TOKEN));
-        assert_eq!(decode("not json"), Err(CredentialError::Malformed));
+        assert_eq!(decode(b"not json"), Err(CredentialError::Malformed));
+    }
+
+    #[test]
+    fn a_secret_that_is_not_utf8_is_malformed() {
+        let mut stored = encode(&session());
+        stored.insert(1, 0xff);
+        assert_eq!(load_result(Ok(stored)), Err(CredentialError::Malformed));
     }
 
     #[test]
