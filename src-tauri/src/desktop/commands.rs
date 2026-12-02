@@ -1,6 +1,6 @@
 //! Tauri commands for the UI. Every change emits `status-changed`. Errors
 //! are short codes (`{"error":"noSession"}`), never details that could quote
-//! the session.
+//! the session, and never text: the UI words them in Spanish.
 
 use std::sync::Arc;
 
@@ -9,24 +9,60 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use super::session::{self, NoProvider, ProviderLoad};
-use super::settings::{SettingsPatch, SettingsView};
+use super::settings::{MAX_CATCH_UP_MINUTES, SettingsError, SettingsPatch, SettingsView};
 use super::{Desktop, autostart};
 use crate::adapters::woffu::client::WoffuClient;
 use crate::application::engine::{
     Engine, Resolution, ResolveOutcome, SignNowOutcome, StatusSnapshot,
 };
+use crate::domain::planner::{JitterError, MAX_WINDOW_MINUTES};
 use crate::domain::state::PendingDecision;
 use crate::ports::{Notifier, StateStore, TimeTrackingProvider};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase", tag = "error", content = "message")]
+#[serde(rename_all = "camelCase", tag = "error", content = "detail")]
 pub enum CommandError {
     /// Not signed in to Woffu.
     NoSession,
     /// The keychain holding the session could not be read.
     KeychainUnavailable,
-    /// The settings were not changed; the message says why.
-    InvalidSettings(String),
+    /// The settings were not changed; the detail says why.
+    InvalidSettings(InvalidSettings),
+}
+
+/// Why a settings change was refused, e.g.
+/// `{"reason":"catchUpTooLong","limit":60}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "reason")]
+pub enum InvalidSettings {
+    /// A jitter window is longer than `limit` minutes.
+    WindowTooWide { limit: u32 },
+    /// OUT may be late at least as much as IN, so worked time never shrinks.
+    OutLateBelowInLate,
+    /// The catch-up window is longer than `limit` minutes.
+    CatchUpTooLong { limit: u32 },
+}
+
+impl From<JitterError> for InvalidSettings {
+    fn from(error: JitterError) -> Self {
+        match error {
+            JitterError::TooWide => Self::WindowTooWide {
+                limit: MAX_WINDOW_MINUTES,
+            },
+            JitterError::OutLateBelowInLate => Self::OutLateBelowInLate,
+        }
+    }
+}
+
+impl From<SettingsError> for InvalidSettings {
+    fn from(error: SettingsError) -> Self {
+        match error {
+            SettingsError::Window(error) => error.into(),
+            SettingsError::CatchUpTooLong => Self::CatchUpTooLong {
+                limit: MAX_CATCH_UP_MINUTES,
+            },
+        }
+    }
 }
 
 /// Acts on a decision. Ignoring one needs no session; signing does.
@@ -50,11 +86,12 @@ pub fn update_settings_with<S: StateStore, N: Notifier>(
     patch: &SettingsPatch,
     now: NaiveDateTime,
 ) -> Result<SettingsView, CommandError> {
-    let invalid = |error: &dyn std::fmt::Display| CommandError::InvalidSettings(error.to_string());
-    let settings = patch.apply(&engine.settings()).map_err(|e| invalid(&e))?;
+    let settings = patch
+        .apply(&engine.settings())
+        .map_err(|e| CommandError::InvalidSettings(e.into()))?;
     engine
         .set_settings(settings, now)
-        .map_err(|e| invalid(&e))?;
+        .map_err(|e| CommandError::InvalidSettings(e.into()))?;
     Ok(SettingsView::from(&engine.settings()))
 }
 
@@ -282,7 +319,7 @@ mod tests {
         let error = update_settings_with(&engine, &patch, at(9, 0)).unwrap_err();
         assert_eq!(
             error,
-            CommandError::InvalidSettings("jitter windows are limited to 30 minutes".into())
+            CommandError::InvalidSettings(InvalidSettings::WindowTooWide { limit: 30 })
         );
         assert_eq!(engine.store().save_count(), saves);
         assert!(!engine.settings().dry_run);
@@ -298,9 +335,32 @@ mod tests {
             serde_json::to_value(CommandError::KeychainUnavailable).unwrap(),
             json!({"error": "keychainUnavailable"})
         );
+    }
+
+    /// The UI words invalid settings in Spanish from a stable reason code.
+    #[test]
+    fn invalid_settings_are_reason_codes_with_their_limit() {
+        let engine = engine();
+        let rejected = |patch: serde_json::Value| {
+            let patch: SettingsPatch = serde_json::from_value(patch).unwrap();
+            let error = update_settings_with(&engine, &patch, at(9, 0)).unwrap_err();
+            serde_json::to_value(error).unwrap()
+        };
         assert_eq!(
-            serde_json::to_value(CommandError::InvalidSettings("too wide".into())).unwrap(),
-            json!({"error": "invalidSettings", "message": "too wide"})
+            rejected(json!({"catchUpMinutes": 90})),
+            json!({"error": "invalidSettings", "detail": {"reason": "catchUpTooLong", "limit": 60}})
+        );
+        assert_eq!(
+            rejected(json!({
+                "window": {"in_early": 31, "in_late": 0, "out_early": 0, "out_late": 0}
+            })),
+            json!({"error": "invalidSettings", "detail": {"reason": "windowTooWide", "limit": 30}})
+        );
+        assert_eq!(
+            rejected(json!({
+                "window": {"in_early": 0, "in_late": 5, "out_early": 0, "out_late": 2}
+            })),
+            json!({"error": "invalidSettings", "detail": {"reason": "outLateBelowInLate"}})
         );
     }
 }
