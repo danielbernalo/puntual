@@ -9,6 +9,10 @@ use crate::domain::planner::SignKind;
 use crate::domain::schedule::{DaySchedule, ScheduleError, Slot};
 use crate::ports::RegisteredSign;
 
+/// Name used when Woffu sends an absence without a name: the day must still count
+/// as non-working (fail closed).
+pub const UNNAMED_ABSENCE: &str = "_UnnamedAbsence";
+
 /// Only signs of this type were made by a person. Type 1 is a schedule
 /// placeholder and type 2 a break auto-filled by Woffu.
 const REAL_SIGN_TYPE: i64 = 0;
@@ -70,7 +74,10 @@ impl From<CalendarEventDto> for CalendarDay {
                 let pending = e.absence_pending_events.unwrap_or_default();
                 approved.into_iter().chain(pending)
             })
-            .filter_map(|a| a.agreement_event)
+            .map(|a| {
+                a.agreement_event
+                    .unwrap_or_else(|| UNNAMED_ABSENCE.to_string())
+            })
             .collect();
         let (has_holiday, holiday_names, has_event, event_names) = match calendar {
             Some(c) => (
@@ -218,5 +225,21 @@ impl SignRequestDto {
             longitude: None,
             timezone_offset,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::day_status::DayStatus;
+
+    #[test]
+    fn unnamed_absence_still_makes_the_day_non_working() {
+        let json = r#"{"Date":"2026-12-02T00:00:00.000","IsWeekend":false,
+            "Event":{"AbsenceEvents":[{"AgreementEvent":null}],"AbsencePendingEvents":[{}]}}"#;
+        let dto: CalendarEventDto = serde_json::from_str(json).unwrap();
+        let day = CalendarDay::from(dto);
+        assert_eq!(day.absence_names, vec![UNNAMED_ABSENCE, UNNAMED_ABSENCE]);
+        assert!(!DayStatus::classify(Some(&day)).is_working());
     }
 }

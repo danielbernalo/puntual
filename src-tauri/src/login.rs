@@ -187,9 +187,15 @@ async fn watch_login(app: AppHandle, window: WebviewWindow, closed: Arc<AtomicBo
     let _ = window.close();
 }
 
+/// Async so the keychain read (which may wait on an unlock prompt) never blocks
+/// the UI thread.
 #[tauri::command]
-pub fn session_status() -> SessionStatus {
-    let session = KeychainCredentialStore.load().ok().flatten();
+pub async fn session_status() -> SessionStatus {
+    let session = tauri::async_runtime::spawn_blocking(|| KeychainCredentialStore.load())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
     SessionStatus::of(session.as_ref(), Utc::now())
 }
 
