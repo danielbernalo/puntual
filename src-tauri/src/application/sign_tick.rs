@@ -40,7 +40,7 @@ pub async fn tick<P: TimeTrackingProvider>(
         return Ok(TickOutcome::NonWorking(status));
     }
 
-    let schedule = provider.schedule(today).await?;
+    let schedule = settings.effective_schedule(provider.schedule(today).await?);
     let plan = plan_day(today, &schedule, settings.window, settings.seed);
     let signs_done = provider.signs(today).await?.len();
 
@@ -115,6 +115,7 @@ mod tests {
         PlanSettings {
             window: JitterWindow::EXACT,
             verify_delay: std::time::Duration::ZERO,
+            sign_breaks: true,
             ..PlanSettings::with_seed(7)
         }
     }
@@ -227,6 +228,28 @@ mod tests {
             TickOutcome::NonWorking(DayStatus::Unknown)
         );
         assert_eq!(provider.sign_calls() + no_calendar.sign_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn default_signs_only_entry_and_exit() {
+        let defaults = PlanSettings {
+            sign_breaks: false,
+            ..settings()
+        };
+        // After the morning IN, the next sign is the 17:00 OUT, not the 14:00 break.
+        let provider = working_today(at(14, 2)).with_signs(today(), 1);
+        assert_eq!(
+            tick(&provider, at(14, 2), &defaults).await.unwrap(),
+            TickOutcome::Waiting {
+                at: at(17, 0),
+                kind: SignKind::Out
+            }
+        );
+        let done = working_today(at(17, 30)).with_signs(today(), 2);
+        assert_eq!(
+            tick(&done, at(17, 30), &defaults).await.unwrap(),
+            TickOutcome::Complete
+        );
     }
 
     #[tokio::test]

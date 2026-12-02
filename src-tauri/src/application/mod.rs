@@ -9,6 +9,7 @@ pub(crate) mod fake;
 use chrono::Duration;
 
 use crate::domain::planner::JitterWindow;
+use crate::domain::schedule::DaySchedule;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlanSettings {
@@ -20,6 +21,9 @@ pub struct PlanSettings {
     /// Reads after a sign POST to confirm it was registered.
     pub verify_attempts: u32,
     pub verify_delay: std::time::Duration,
+    /// Sign every slot (IN/OUT around breaks). Off by default: sign only the
+    /// day's entry and exit, as Woffu fills scheduled breaks automatically.
+    pub sign_breaks: bool,
 }
 
 impl PlanSettings {
@@ -30,6 +34,18 @@ impl PlanSettings {
             catch_up: Duration::minutes(10),
             verify_attempts: 4,
             verify_delay: std::time::Duration::from_secs(2),
+            sign_breaks: false,
+        }
+    }
+}
+
+impl PlanSettings {
+    /// The schedule actually signed, honouring [`PlanSettings::sign_breaks`].
+    pub fn effective_schedule(&self, schedule: DaySchedule) -> DaySchedule {
+        if self.sign_breaks {
+            schedule
+        } else {
+            schedule.without_breaks()
         }
     }
 }

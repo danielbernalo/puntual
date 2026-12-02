@@ -72,6 +72,20 @@ impl DaySchedule {
         self.slots.is_empty()
     }
 
+    /// One block from the first start to the last end: sign only entry and exit and
+    /// let the provider fill the breaks.
+    pub fn without_breaks(&self) -> Self {
+        match (self.slots.first(), self.slots.last()) {
+            (Some(first), Some(last)) => Self {
+                slots: vec![Slot {
+                    start: first.start,
+                    end: last.end,
+                }],
+            },
+            _ => Self::default(),
+        }
+    }
+
     pub fn total_minutes(&self) -> i64 {
         self.slots
             .iter()
@@ -146,6 +160,21 @@ mod tests {
             DaySchedule::parse("8am to 2pm"),
             Err(ScheduleError::InvalidFormat(_))
         ));
+    }
+
+    #[test]
+    fn without_breaks_spans_first_start_to_last_end() {
+        let s = DaySchedule::parse("08:00-14:00 15:00-17:00")
+            .unwrap()
+            .without_breaks();
+        assert_eq!(
+            s.slots(),
+            &[Slot {
+                start: t(8, 0),
+                end: t(17, 0)
+            }]
+        );
+        assert!(DaySchedule::default().without_breaks().is_empty());
     }
 
     #[test]

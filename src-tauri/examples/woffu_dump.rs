@@ -41,6 +41,14 @@ const REDACTED_KEYS: &[&str] = &[
     "avatar",
     "birth",
     "imageurl",
+    "nin",
+    "secret",
+    "password",
+    "apikey",
+    "acronym",
+    "usernumber",
+    "externalloginid",
+    "signature",
 ];
 
 #[tokio::main(flavor = "current_thread")]
@@ -159,7 +167,7 @@ fn redact(value: &mut Value) {
                 let k = key.to_lowercase();
                 if REDACTED_KEYS
                     .iter()
-                    .any(|r| k == *r || k.ends_with(r) || k.starts_with(r))
+                    .any(|r| k == *r || (r.len() > 3 && (k.ends_with(r) || k.starts_with(r))))
                     && !v.is_null()
                 {
                     *v = Value::String("<redacted>".into());

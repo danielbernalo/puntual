@@ -37,7 +37,7 @@ pub async fn detect_missed<P: TimeTrackingProvider>(
 
     let mut missed = Vec::new();
     for date in days {
-        let schedule = provider.schedule(date).await?;
+        let schedule = settings.effective_schedule(provider.schedule(date).await?);
         let plan = plan_day(date, &schedule, settings.window, settings.seed);
         let signs_done = provider.signs(date).await?.len();
         missed.extend(
@@ -67,6 +67,7 @@ mod tests {
         PlanSettings {
             window: JitterWindow::EXACT,
             verify_delay: std::time::Duration::ZERO,
+            sign_breaks: true,
             ..PlanSettings::with_seed(7)
         }
     }
@@ -145,6 +146,21 @@ mod tests {
                 (d(3), SignKind::In, "15:00".into()),
                 (d(3), SignKind::Out, "17:00".into())
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn default_mode_reports_missing_exit_only() {
+        let now = d(2).and_hms_opt(8, 5, 0).unwrap();
+        let defaults = PlanSettings {
+            sign_breaks: false,
+            ..settings()
+        };
+        let provider = FakeProvider::new(vec![working(1), working(2)], now).with_signs(d(1), 1);
+        let missed = detect_missed(&provider, now, &defaults).await.unwrap();
+        assert_eq!(
+            summary(&missed),
+            vec![(d(1), SignKind::Out, "17:00".into())]
         );
     }
 
