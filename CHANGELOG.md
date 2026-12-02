@@ -90,5 +90,13 @@ everything below is on `main`.
   company only allows signing from certain networks or devices), Puntual no
   longer reports an expired session and tries again every minute. The sign
   becomes a decision for you, notified once, and is not sent again on its own.
+- A scheduled sign no longer goes out late when Puntual had to wait first
+  (for a keychain prompt, or for another sign in progress): the time is read
+  after the wait, so a sign whose catch-up window passed meanwhile becomes a
+  decision instead.
+- A keychain read that waits more than 30 seconds (for example on an unlock
+  prompt nobody answers) no longer stalls Puntual: it counts as unavailable,
+  no further prompts are opened while it waits, and you are notified once
+  that Puntual cannot sign until the keychain can be read.
 
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main

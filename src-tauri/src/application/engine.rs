@@ -336,13 +336,25 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
         });
     }
 
-    /// One scheduler cycle: signs today's next sign when it is due.
+    /// One scheduler cycle at `now`: signs today's next sign when it is due.
     pub async fn cycle<P: TimeTrackingProvider>(
         &self,
         provider: &P,
         now: NaiveDateTime,
     ) -> CycleReport {
+        self.cycle_with(provider, || now).await
+    }
+
+    /// One scheduler cycle, reading the time from `clock` once the signing
+    /// lock is held: a cycle that waited behind a slow sign must not act on
+    /// a time from before the wait (spec S6: never sign a past time blindly).
+    pub async fn cycle_with<P: TimeTrackingProvider>(
+        &self,
+        provider: &P,
+        clock: impl Fn() -> NaiveDateTime,
+    ) -> CycleReport {
         let _signing = self.signing.lock().await;
+        let now = clock();
         let settings = self.settings();
         if settings.is_paused(now.date()) {
             self.record_view(now, None);
@@ -1413,6 +1425,29 @@ mod tests {
         assert_eq!(state.session_expired_at, None);
         assert_eq!(engine.notifier().sent().len(), 1);
         assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cycle_that_waited_for_another_sign_reads_the_time_after_waiting() {
+        // A slow manual sign holds the signing lock from 08:05 until 09:40.
+        // The cycle that waited for it must not post the 08:00 entry at 09:40
+        // as if it were still 08:05: its catch-up window has passed.
+        let engine = live();
+        let provider = working_days(at(9, 40));
+        let clock = Mutex::new(at(8, 5));
+        let clock = &clock;
+        let signing = engine.signing.lock().await;
+        let slow_sign = async move {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            *clock.lock().unwrap() = at(9, 40);
+            drop(signing);
+        };
+        let (report, ()) = tokio::join!(
+            engine.cycle_with(&provider, || *clock.lock().unwrap()),
+            slow_sign
+        );
+        assert_eq!(report, CycleReport::AwaitingDecision(vec![entry_id()]));
+        assert_eq!(provider.sign_calls(), 0);
     }
 
     #[tokio::test]

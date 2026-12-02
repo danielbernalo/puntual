@@ -14,8 +14,10 @@ use chrono::{NaiveDateTime, Timelike};
 use tauri::AppHandle;
 
 use super::Desktop;
-use super::session::{self, ProviderLoad};
-use crate::application::engine::{CycleReport, Engine, ErrorKind, MissedReport};
+use super::session::{self, KEYCHAIN_UNAVAILABLE_MESSAGE, KeychainAlert, ProviderLoad};
+use crate::application::engine::{
+    CycleReport, Engine, ErrorKind, MissedReport, NOTIFICATION_TITLE,
+};
 use crate::domain::resume::{ClockReading, Resume, ResumeLimits, detect_resume};
 use crate::ports::{Notifier, StateStore, TimeTrackingProvider};
 
@@ -109,16 +111,17 @@ pub struct StepReport {
 
 /// One scheduler step: the cycle first, so a sign skipped while asleep is
 /// raised as a catch-up decision rather than a plain missing sign, then the
-/// missed-sign check when due.
+/// missed-sign check when due. The time is read from `clock` when each part
+/// runs, never before a wait (for the keychain, the signing lock or Woffu).
 pub async fn step<S: StateStore, N: Notifier, P: TimeTrackingProvider>(
     engine: &Engine<S, N>,
     provider: &P,
-    now: NaiveDateTime,
+    clock: impl Fn() -> NaiveDateTime,
     check_missed: bool,
 ) -> StepReport {
-    let cycle = engine.cycle(provider, now).await;
+    let cycle = engine.cycle_with(provider, &clock).await;
     let missed = if check_missed {
-        Some(engine.check_missed(provider, now).await)
+        Some(engine.check_missed(provider, clock()).await)
     } else {
         None
     };
@@ -150,30 +153,45 @@ async fn run(app: AppHandle, desktop: Arc<Desktop>) {
     };
     let mut watch = ResumeWatch::new(clock.read());
     let mut missed = MissedTimer::default();
+    let mut keychain = KeychainAlert::default();
     let mut wake = Wake::Startup;
     loop {
-        let reading = clock.read();
+        // The keychain may wait on a prompt: read the clocks only after it.
         let load = session::load_provider().await;
         desktop.set_session(load.state());
+        if keychain.observe(load.state())
+            && let Err(error) = desktop
+                .engine
+                .notifier()
+                .notify(NOTIFICATION_TITLE, KEYCHAIN_UNAVAILABLE_MESSAGE)
+        {
+            eprintln!("puntual: {error}");
+        }
         if let ProviderLoad::Ready(provider) = load {
-            let check_missed = missed.due(wake, reading.monotonic);
-            let report = step(&desktop.engine, &provider, reading.wall, check_missed).await;
+            let monotonic = clock.read().monotonic;
+            let check_missed = missed.due(wake, monotonic);
+            let report = step(&desktop.engine, &provider, super::now, check_missed).await;
             if matches!(report.missed, Some(Ok(_))) {
-                missed.succeeded(reading.monotonic);
+                missed.succeeded(monotonic);
             }
             log(&report);
         }
         super::status_changed(&app, &desktop);
         watch.rebase(clock.read());
-        wake = wait(&clock, &desktop, &mut watch).await;
+        wake = wait(|| clock.read(), &desktop.wake, &mut watch).await;
     }
 }
 
-/// Sleeps until the next minute, a resume or a wake-up request.
-async fn wait(clock: &Clock, desktop: &Desktop, watch: &mut ResumeWatch) -> Wake {
-    let target = next_minute(clock.read().wall);
+/// Sleeps until the next minute, a resume or a wake-up request. `read`
+/// gives both clocks; `wake` carries the requests.
+pub async fn wait(
+    read: impl Fn() -> ClockReading,
+    wake: &tokio::sync::Notify,
+    watch: &mut ResumeWatch,
+) -> Wake {
+    let target = next_minute(read().wall);
     loop {
-        let reading = clock.read();
+        let reading = read();
         if watch.observe(reading).is_some() {
             return Wake::Resumed;
         }
@@ -182,7 +200,7 @@ async fn wait(clock: &Clock, desktop: &Desktop, watch: &mut ResumeWatch) -> Wake
         }
         tokio::select! {
             () = tokio::time::sleep(poll_delay(reading.wall, target)) => {}
-            () = desktop.wake.notified() => return Wake::Requested,
+            () = wake.notified() => return Wake::Requested,
         }
     }
 }
@@ -288,6 +306,79 @@ mod tests {
         assert!(timer.due(Wake::Minute, secs(60 + 3600)));
     }
 
+    /// Both clocks on tokio's (paused) time, the wall clock starting at
+    /// `start` and moved by `jump` on top.
+    struct TestClock {
+        origin: tokio::time::Instant,
+        start: NaiveDateTime,
+        jump: std::sync::Mutex<chrono::Duration>,
+    }
+
+    impl TestClock {
+        fn new(start: NaiveDateTime) -> Self {
+            Self {
+                origin: tokio::time::Instant::now(),
+                start,
+                jump: std::sync::Mutex::new(chrono::Duration::zero()),
+            }
+        }
+
+        fn read(&self) -> ClockReading {
+            let monotonic = self.origin.elapsed();
+            let wall = self.start
+                + chrono::Duration::from_std(monotonic).unwrap()
+                + *self.jump.lock().unwrap();
+            ClockReading { wall, monotonic }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wait_returns_at_the_next_minute() {
+        let clock = TestClock::new(at(2, 8, 0, 30));
+        let mut watch = ResumeWatch::new(clock.read());
+        let wake = tokio::sync::Notify::new();
+        let woke = wait(|| clock.read(), &wake, &mut watch).await;
+        assert_eq!(woke, Wake::Minute);
+        assert_eq!(clock.read().wall, at(2, 8, 1, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wait_returns_early_on_a_request_even_one_made_before_waiting() {
+        let clock = TestClock::new(at(2, 8, 0, 0));
+        let mut watch = ResumeWatch::new(clock.read());
+        let wake = tokio::sync::Notify::new();
+        // Asked while a cycle was running: kept and served right after.
+        wake.notify_one();
+        assert_eq!(
+            wait(|| clock.read(), &wake, &mut watch).await,
+            Wake::Requested
+        );
+        assert_eq!(clock.read().wall, at(2, 8, 0, 0));
+
+        let request = async {
+            tokio::time::sleep(secs(12)).await;
+            wake.notify_one();
+        };
+        let (woke, ()) = tokio::join!(wait(|| clock.read(), &wake, &mut watch), request);
+        assert_eq!(woke, Wake::Requested);
+        assert_eq!(clock.read().wall, at(2, 8, 0, 12));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wait_notices_a_resume_within_one_poll() {
+        let clock = TestClock::new(at(2, 8, 0, 0));
+        let mut watch = ResumeWatch::new(clock.read());
+        let wake = tokio::sync::Notify::new();
+        let sleep = async {
+            tokio::time::sleep(secs(7)).await;
+            // The wall clock jumped 40 minutes while the timers stood still.
+            *clock.jump.lock().unwrap() = chrono::Duration::minutes(40);
+        };
+        let (woke, ()) = tokio::join!(wait(|| clock.read(), &wake, &mut watch), sleep);
+        assert_eq!(woke, Wake::Resumed);
+        assert!(clock.read().monotonic <= secs(7) + POLL);
+    }
+
     type TestEngine = Engine<MemoryStateStore, RecordingNotifier>;
 
     fn engine(dry_run: bool) -> TestEngine {
@@ -324,7 +415,7 @@ mod tests {
         // Yesterday has no signs; today the entry was signed by hand.
         let provider = provider(now).with_signs(d(2), 1);
 
-        let report = step(&engine, &provider, now, true).await;
+        let report = step(&engine, &provider, || now, true).await;
 
         assert_eq!(
             report.cycle,
@@ -357,7 +448,7 @@ mod tests {
         let now = at(2, 9, 0, 0);
         let provider = provider(now).with_signs(d(2), 1);
 
-        let report = step(&engine, &provider, now, false).await;
+        let report = step(&engine, &provider, || now, false).await;
 
         assert_eq!(report.missed, None);
         assert!(engine.notifier().sent().is_empty());
@@ -371,7 +462,7 @@ mod tests {
         let now = at(2, 8, 30, 0);
         let provider = provider(now).with_signs(d(1), 2);
 
-        let report = step(&engine, &provider, now, true).await;
+        let report = step(&engine, &provider, || now, true).await;
 
         assert_eq!(
             report.cycle,
@@ -396,7 +487,7 @@ mod tests {
         let provider = provider(now);
         provider.fail_reads(Some(ProviderError::Network("down".into())));
 
-        let report = step(&engine, &provider, now, true).await;
+        let report = step(&engine, &provider, || now, true).await;
 
         assert!(matches!(report.cycle, CycleReport::Failed(_)));
         assert_eq!(report.missed, Some(Err(ErrorKind::Network)));
