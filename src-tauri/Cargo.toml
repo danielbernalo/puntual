@@ -44,3 +44,5 @@ strip = true
 
 [dev-dependencies]
 wiremock = "0.6.5"
+# Paused, virtual time for tests that race timers.
+tokio = { version = "1", features = ["test-util"] }

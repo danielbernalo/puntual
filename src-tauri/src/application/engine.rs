@@ -1298,7 +1298,9 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    // Paused time: the timers fire in order of their deadlines, whatever the
+    // load on the machine.
+    #[tokio::test(start_paused = true)]
     async fn attempt_is_saved_as_unconfirmed_before_the_post() {
         let engine = live();
         let mut provider = working_days(at(8, 0));
@@ -2016,7 +2018,9 @@ mod tests {
         assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
     }
 
-    #[tokio::test]
+    // Paused time: the timers fire in order of their deadlines, whatever the
+    // load on the machine.
+    #[tokio::test(start_paused = true)]
     async fn concurrent_manual_and_scheduled_signs_post_once() {
         for manual_first in [false, true] {
             let engine = live();
