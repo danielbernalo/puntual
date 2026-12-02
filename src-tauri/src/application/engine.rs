@@ -579,8 +579,10 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 SignNowOutcome::Signed { kind, at: now }
             }
             Posted::Unconfirmed => {
-                if let Some(sign) = sign {
-                    self.flag_unconfirmed(sign, now, None);
+                match sign {
+                    Some(sign) => self.flag_unconfirmed(sign, now, None),
+                    // Not in today's plan, so there is no decision to raise.
+                    None => self.notify(&unconfirmed_message(kind, now)),
                 }
                 SignNowOutcome::Unconfirmed { kind }
             }
@@ -847,19 +849,30 @@ fn label(kind: SignKind) -> &'static str {
     }
 }
 
-fn decision_message(sign: SignRef, reason: DecisionReason, today: NaiveDate) -> String {
-    let what = match sign.kind {
+/// "la entrada" or "la salida", as shown inside a sentence.
+fn article_label(kind: SignKind) -> &'static str {
+    match kind {
         SignKind::In => "la entrada",
         SignKind::Out => "la salida",
-    };
+    }
+}
+
+fn unconfirmed_message(kind: SignKind, time: NaiveDateTime) -> String {
+    format!(
+        "No se ha podido confirmar {} de las {}. Compruébalo en Woffu antes de volver a fichar.",
+        article_label(kind),
+        time.format("%H:%M")
+    )
+}
+
+fn decision_message(sign: SignRef, reason: DecisionReason, today: NaiveDate) -> String {
+    let what = article_label(sign.kind);
     let time = sign.theoretical.format("%H:%M");
     match reason {
         DecisionReason::CatchUp => format!(
             "No se ha fichado {what} de las {time}: el equipo estaba apagado o en reposo. Decide en Puntual qué hacer."
         ),
-        DecisionReason::Unconfirmed => format!(
-            "No se ha podido confirmar {what} de las {time}. Compruébalo en Woffu antes de volver a fichar."
-        ),
+        DecisionReason::Unconfirmed => unconfirmed_message(sign.kind, sign.theoretical),
         DecisionReason::Missed if sign.date == today => {
             format!("Falta {what} de las {time} de hoy.")
         }
@@ -1648,6 +1661,27 @@ mod tests {
             CycleReport::Blocked(_)
         ));
         assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn manual_sign_outside_the_plan_that_is_not_confirmed_is_notified() {
+        let engine = live();
+        // No calendar: a non-working day, so the sign is not in any plan.
+        let mut provider = FakeProvider::new(Vec::new(), at(7, 40));
+        provider.drop_signs = true;
+        provider.sign_error = Some(network());
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::Unconfirmed { kind: SignKind::In }
+        );
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(
+            engine.notifier().bodies(),
+            [
+                "No se ha podido confirmar la entrada de las 07:40. Compruébalo en Woffu antes de volver a fichar."
+            ]
+        );
+        assert!(saved(&engine).pending.is_empty());
     }
 
     #[tokio::test]
