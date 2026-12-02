@@ -20,9 +20,9 @@ Plan: `~/.claude/plans/vamos-a-crear-un-agile-creek-of-3f727523-2cf0-405c-acec-8
 | ID | Specs | Route | Status | Evidence |
 |---|---|---|---|---|
 | T0 | S1,S2,S5 | inline | blocked: needs user Woffu credentials (read-only spike) | — |
-| T1 | S3,S8 | inline | done (uncommitted: git identity unset) | pnpm test 1 passed; pnpm build ok; cargo fmt/clippy clean |
-| T2a | S2,S4,S5,S6 | inline (TDD) | done: domain (schedule, day_status, planner, decision) | RED 23 failed → GREEN 23 passed |
-| T2b | S1,S4,S6 | inline (TDD) | pending: ports + application use cases with fake provider | — |
+| T1 | S3,S8 | inline | done, commit 78b6588 | pnpm test 1 passed; pnpm build ok; cargo fmt/clippy clean |
+| T2a | S2,S4,S5,S6 | inline (TDD) | done, commit 50256c4 (assess: medium, under_budget) | RED 23 failed → GREEN 23 passed |
+| T2b | S1,S4,S6 | inline (TDD) | done (ports + tick + detect_missed) | RED 12 failed → GREEN 35 passed; clippy clean |
 | T3 | S1,S2,S5 | inline | pending (needs T0 fixtures) | — |
 | T4 | S4,S6 | inline | pending | — |
 | T5 | S7 | inline | pending | — |
@@ -40,3 +40,5 @@ T0 spike CLI · T1 scaffold/CI/license/README · T2 domain+application · T3 Wof
 - L5 (2026-12-02, user): app/repo name "Puntual" (binary/crate `puntual`); avoids the Woffu trademark. Directory renamed from working name fichador.
 - L6 (2026-12-02): T1 scaffold done — create-tauri-app react-ts, Tailwind v4 + shadcn/ui (radix-nova preset, brand tokens, system font), Vitest, MIT LICENSE, README with disclaimer and MIT credits, CI (fmt/clippy/test on 3 OS + frontend). Toolchain pinned in mise.toml.
 - L7 (2026-12-02): T2a domain via TDD — RED: 23 failed (todo!), GREEN: 23 passed. Decisions: vacation detected by absence name ("vacacion"/"vacation"); contiguous slots merged; jitter at second granularity, triangular distribution, splitmix64 over seed+date; signs_done count drives next action (Woffu toggle). Next: T2b ports + application, then T0 spike needs user's Woffu credentials.
+- L8 (2026-12-02, user): commit identity "Daniel Bernal <danielbernal@nuevoeste.com>" (repo-local config). Engram mirror pending: mem_save returned ambiguous_project (session rooted at parent dir).
+- L9 (2026-12-02): T2b — TimeTrackingProvider port (async, toggle sign), tick() use case (non-working skip, wait, sign+verify without POST retry, NeedsDecision past catch-up), detect_missed() for today + previous working day (10-day lookback). Next: T0 spike (needs credentials) → T3 adapter; T4/T5 can proceed in parallel.
