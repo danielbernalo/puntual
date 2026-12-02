@@ -3,14 +3,17 @@
 //! behaviour and the commands the UI calls. Rules live in `application` and
 //! `domain`; this module only wires them to Tauri.
 
+pub mod autostart;
 pub mod notifier;
 pub mod scheduler;
 pub mod session;
+pub mod tray;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::NaiveDateTime;
-use tauri::{App, AppHandle, Emitter, Listener, Manager, Wry};
+use tauri::{App, AppHandle, Emitter, Listener, Manager, Window, WindowEvent, Wry};
 
 use crate::adapters::state_file::JsonStateFile;
 use crate::application::engine::{Engine, EngineOptions};
@@ -33,6 +36,9 @@ pub struct Desktop {
     pub engine: AppEngine,
     wake: tokio::sync::Notify,
     session: Mutex<SessionState>,
+    /// Without a tray, closing the window must quit, or the app could not be
+    /// reached again.
+    has_tray: AtomicBool,
 }
 
 impl Desktop {
@@ -41,6 +47,7 @@ impl Desktop {
             engine,
             wake: tokio::sync::Notify::new(),
             session: Mutex::new(SessionState::Unknown),
+            has_tray: AtomicBool::new(false),
         }
     }
 
@@ -64,9 +71,11 @@ pub fn now() -> NaiveDateTime {
     chrono::Local::now().naive_local()
 }
 
-/// Builds the engine on the state file in the app data directory and starts
-/// the background scheduler. Nothing here is fatal: without a data directory
-/// the engine still runs and reports the storage error.
+/// Builds the engine on the state file in the app data directory, the tray
+/// and the autostart registration, and starts the background scheduler.
+/// Nothing here is fatal: without a data directory the engine still runs and
+/// reports the storage error, and without a tray the window simply quits on
+/// close.
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let path = match app.path().app_data_dir() {
@@ -92,6 +101,12 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let desktop = Arc::new(Desktop::new(engine));
     app.manage(Arc::clone(&desktop));
 
+    autostart::sync(&handle, desktop.engine.settings().autostart);
+    match tray::create(&handle, &desktop) {
+        Ok(()) => desktop.has_tray.store(true, Ordering::Relaxed),
+        Err(error) => eprintln!("puntual: could not create the tray icon: {error}"),
+    }
+
     let woken = Arc::clone(&desktop);
     handle.listen(SESSION_CHANGED_EVENT, move |_| woken.wake());
 
@@ -99,7 +114,49 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Tells the UI the status changed.
+/// Refreshes the tray and tells the UI the status changed.
 pub fn status_changed(app: &AppHandle, desktop: &Desktop) {
+    tray::refresh(app, desktop);
     let _ = app.emit(STATUS_CHANGED_EVENT, desktop.engine.snapshot());
+}
+
+/// Pauses or resumes automatic signing for today; resuming runs a cycle now.
+pub fn set_paused_today(app: &AppHandle, desktop: &Desktop, paused: bool) {
+    desktop.engine.set_paused_today(paused, now());
+    desktop.wake();
+    status_changed(app, desktop);
+}
+
+pub fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Left click on the tray icon.
+pub fn toggle_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        let _ = window.hide();
+    } else {
+        show_main_window(app);
+    }
+}
+
+/// Closing the main window hides it to the tray; "Salir" quits.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    let WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+    let has_tray = window
+        .try_state::<Arc<Desktop>>()
+        .is_some_and(|desktop| desktop.has_tray.load(Ordering::Relaxed));
+    if window.label() == MAIN_WINDOW && has_tray {
+        api.prevent_close();
+        let _ = window.hide();
+    }
 }

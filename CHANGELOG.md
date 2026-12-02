@@ -47,6 +47,12 @@ everything below is on `main`.
 - An expired Woffu session is notified once until Puntual reads Woffu
   successfully again; network errors are reported without notifications.
 - Pause automatic signing for today only.
+- System tray: the icon shows the next sign (or why there is none: no session,
+  paused, non-working day, connection problem), dry run and pending decisions,
+  and its menu lets you sign now, pause or resume today, open Puntual or quit.
+  Closing the window keeps Puntual running in the tray, and launching it again
+  brings the open window to the front instead of starting a second copy.
+- Puntual starts when you log in to your computer (on by default).
 - Background scheduler: Puntual checks once a minute, on the minute, and right
   away after the computer wakes up or after you sign in or out. Missed signs are
   checked at startup, every hour and after waking up. Notifications are shown
@@ -62,6 +68,8 @@ everything below is on `main`.
   failed: Puntual reads the signs back, reports the sign as registered when it
   shows up, and otherwise marks it as unconfirmed. It is never sent again
   automatically.
+- "Sign now" outside today's plan (for example on a non-working day) now
+  tells you when the sign could not be confirmed.
 - A Woffu login that is not finished within 15 minutes now reports a timeout
   instead of closing the window silently, and a keychain that cannot be read is
   reported as such instead of looking like you are signed out.
