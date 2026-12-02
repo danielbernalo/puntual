@@ -98,10 +98,11 @@ impl KeychainReader {
                 "an earlier keychain read is still waiting".to_string(),
             ));
         }
-        let stuck = Arc::clone(&self.stuck);
+        let pending = PendingRead::new(Arc::clone(&self.stuck));
+        let reader = pending.clone();
         let task = tauri::async_runtime::spawn_blocking(move || {
             let loaded = read();
-            stuck.store(false, Ordering::SeqCst);
+            reader.finished();
             loaded
         });
         match tokio::time::timeout(self.timeout, task).await {
@@ -110,11 +111,42 @@ impl KeychainReader {
                 "the keychain task failed".to_string(),
             )),
             Err(_) => {
-                self.stuck.store(true, Ordering::SeqCst);
+                pending.timed_out();
                 Err(CredentialError::Unavailable(
                     "the keychain did not answer in time".to_string(),
                 ))
             }
+        }
+    }
+}
+
+/// One keychain read and the shared "a read is still waiting" flag.
+#[derive(Debug, Clone)]
+struct PendingRead {
+    stuck: Arc<AtomicBool>,
+    done: Arc<AtomicBool>,
+}
+
+impl PendingRead {
+    fn new(stuck: Arc<AtomicBool>) -> Self {
+        Self {
+            stuck,
+            done: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// The blocking read returned.
+    fn finished(&self) {
+        self.done.store(true, Ordering::SeqCst);
+        self.stuck.store(false, Ordering::SeqCst);
+    }
+
+    /// The read did not answer within its timeout. If it returned in the
+    /// meantime, nothing is left to clear the flag, so clear it here.
+    fn timed_out(&self) {
+        self.stuck.store(true, Ordering::SeqCst);
+        if self.done.load(Ordering::SeqCst) {
+            self.stuck.store(false, Ordering::SeqCst);
         }
     }
 }
@@ -304,6 +336,27 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(read, Ok(None));
+    }
+
+    #[test]
+    fn a_read_that_finishes_just_before_its_timeout_is_handled_does_not_stay_stuck() {
+        let stuck = Arc::new(AtomicBool::new(false));
+        let read = PendingRead::new(Arc::clone(&stuck));
+        // The prompt is answered right at the limit: the blocking read returns
+        // after the deadline passed but before the timeout branch runs.
+        read.finished();
+        read.timed_out();
+        assert!(!stuck.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_read_still_waiting_after_its_timeout_blocks_new_reads_until_it_returns() {
+        let stuck = Arc::new(AtomicBool::new(false));
+        let read = PendingRead::new(Arc::clone(&stuck));
+        read.timed_out();
+        assert!(stuck.load(Ordering::SeqCst));
+        read.finished();
+        assert!(!stuck.load(Ordering::SeqCst));
     }
 
     #[tokio::test]
