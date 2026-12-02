@@ -116,10 +116,13 @@ For other distributions, macOS and Windows, see the
 Run exactly what CI runs before you open a pull request. Any failure here fails
 the pull request.
 
-Rust core, from `src-tauri/`:
+Rust core, from `src-tauri/`. Tauri needs the frontend output directory
+(`frontendDist`, `../dist`) to exist at compile time, and `dist/` is git-ignored,
+so create a placeholder first as CI does (or run `pnpm build` before these):
 
 ```sh
 cd src-tauri
+mkdir -p ../dist
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test

@@ -21,6 +21,7 @@ Closes #
 
 <!-- The same commands CI runs. Tick only what you actually ran. -->
 
+- [ ] `mkdir -p ../dist` (in `src-tauri/`; Tauri needs `dist/` to compile, or run `pnpm build` first)
 - [ ] `cargo fmt --check` (in `src-tauri/`)
 - [ ] `cargo clippy --all-targets -- -D warnings` (in `src-tauri/`)
 - [ ] `cargo test` (in `src-tauri/`)
