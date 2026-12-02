@@ -57,5 +57,8 @@ everything below is on `main`.
   failed: Puntual reads the signs back, reports the sign as registered when it
   shows up, and otherwise marks it as unconfirmed. It is never sent again
   automatically.
+- A Woffu login that is not finished within 15 minutes now reports a timeout
+  instead of closing the window silently, and a keychain that cannot be read is
+  reported as such instead of looking like you are signed out.
 
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main
