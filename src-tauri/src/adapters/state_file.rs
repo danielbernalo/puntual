@@ -3,8 +3,11 @@
 //! Writes are atomic: the state goes to a temporary file in the same
 //! directory, is flushed to disk and then renamed over the old file, so a crash
 //! never leaves a half-written state. On Unix the file is readable by its owner
-//! only. A file that cannot be read as the current [`AppState`] is moved to
-//! `<file>.bak` and reported, so the caller can start fresh without losing it.
+//! only. A file whose content is not the current [`AppState`] (corrupt bytes,
+//! invalid JSON, an unknown version) is moved to `<file>.bak` and reported, so
+//! the caller can start fresh without losing it. A file that cannot be read at
+//! all (an I/O error) is left in place and reported as [`StateError::Io`]: the
+//! caller must then not save over it.
 
 use std::path::{Path, PathBuf};
 
@@ -34,12 +37,19 @@ impl JsonStateFile {
 
 impl StateStore for JsonStateFile {
     fn load(&self) -> Result<Option<AppState>, StateError> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(text) => text,
+        // Bytes first: a file that is not UTF-8 is corrupt, not an I/O error,
+        // so it is set aside like any other unreadable content.
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            // Left in place: the read may work next time, and the caller must
+            // not write over it.
             Err(e) => return Err(io_error("read", &e)),
         };
-        match parse(&text) {
+        let parsed = std::str::from_utf8(&bytes)
+            .map_err(|e| StateError::Corrupt(e.to_string()))
+            .and_then(parse);
+        match parsed {
             Ok(state) => Ok(Some(state)),
             Err(error) => {
                 std::fs::rename(&self.path, self.backup_path())
@@ -217,6 +227,33 @@ mod tests {
         assert_eq!(store.load(), Err(StateError::UnsupportedVersion(99)));
         assert!(!store.path().exists());
         assert!(store.backup_path().exists());
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_are_moved_aside_and_reported() {
+        let dir = TempDir::new("not-utf8");
+        let store = JsonStateFile::new(dir.0.join("state.json"));
+        std::fs::write(store.path(), [0xff, 0xfe, b'{']).unwrap();
+        assert!(matches!(store.load(), Err(StateError::Corrupt(_))));
+        assert!(!store.path().exists());
+        assert_eq!(
+            std::fs::read(store.backup_path()).unwrap(),
+            [0xff, 0xfe, b'{']
+        );
+        assert_eq!(store.load(), Ok(None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_reported_and_left_in_place() {
+        // A directory where the file should be: reading it fails with an I/O
+        // error that is not "not found".
+        let dir = TempDir::new("io");
+        let store = JsonStateFile::new(dir.0.join("state.json"));
+        std::fs::create_dir(store.path()).unwrap();
+        assert!(matches!(store.load(), Err(StateError::Io(_))));
+        assert!(store.path().is_dir());
+        assert!(!store.backup_path().exists());
     }
 
     #[test]

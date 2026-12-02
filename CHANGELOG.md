@@ -59,8 +59,9 @@ everything below is on `main`.
   as desktop notifications. Settings and decisions are kept in `state.json` in
   Puntual's data directory.
 - Settings and decisions are saved in a local file, written atomically and
-  readable only by you on Linux and macOS. An unreadable file is set aside as
-  `.bak` and Puntual starts fresh. Entries older than two weeks are removed.
+  readable only by you on Linux and macOS. A file with unreadable content is
+  set aside as `.bak` and Puntual starts fresh. Entries older than two weeks are
+  removed.
 
 ### Fixed
 
@@ -73,5 +74,11 @@ everything below is on `main`.
 - A Woffu login that is not finished within 15 minutes now reports a timeout
   instead of closing the window silently, and a keychain that cannot be read is
   reported as such instead of looking like you are signed out.
+
+- A settings file that exists but cannot be read (for example while another
+  program holds it open) is no longer replaced by a fresh one. Puntual runs on
+  safe defaults (dry run) without saving anything until the next start, and
+  leaves the start-at-login setting as it was. A file that is not valid text is
+  now set aside as `.bak` like any other unreadable content.
 
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main

@@ -177,6 +177,8 @@ pub enum StateError {
     /// The saved state has a version this build does not know. Moved aside too.
     #[error("saved state has unsupported version {0}")]
     UnsupportedVersion(u32),
+    /// Reading or writing failed. A store that fails to read leaves the
+    /// saved state where it is, so the caller must not save over it.
     #[error("state storage failed: {0}")]
     Io(String),
 }
@@ -214,6 +216,16 @@ impl MemoryStateStore {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
         store
+    }
+
+    /// Makes the next `load` fail with `error` while the saved state stays,
+    /// as a file that exists but cannot be read right now.
+    pub fn with_load_error(self, error: StateError) -> Self {
+        *self
+            .load_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+        self
     }
 
     /// The last saved state.

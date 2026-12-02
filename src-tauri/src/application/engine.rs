@@ -222,6 +222,8 @@ pub struct Engine<S, N> {
     state: Mutex<AppState>,
     view: Mutex<LastView>,
     signing: tokio::sync::Mutex<()>,
+    /// `false` after a load that failed with an I/O error: nothing is saved.
+    state_loaded: bool,
 }
 
 /// A per-install seed from the OS randomness behind the standard library's
@@ -247,15 +249,19 @@ enum Posted {
 }
 
 impl<S: StateStore, N: Notifier> Engine<S, N> {
-    /// Loads the saved state. On first run, or when the saved state cannot be
-    /// read (the store keeps a copy aside), starts fresh with a new seed and
-    /// saves it; the load error, if any, is returned for logging.
+    /// Loads the saved state. On first run, or when the saved content is
+    /// corrupt or of an unknown version (the store has set it aside), starts
+    /// fresh with a new seed and saves it. When the saved state could not be
+    /// read at all (an I/O error, the file left in place), runs on fresh
+    /// defaults in memory and never saves, so the file is not lost. The load
+    /// error, if any, is returned for logging.
     pub fn load(store: S, notifier: N, options: EngineOptions) -> (Self, Option<StateError>) {
         let (state, error, fresh) = match store.load() {
             Ok(Some(state)) => (state, None, false),
             Ok(None) => (AppState::new(random_seed()), None, true),
             Err(error) => (AppState::new(random_seed()), Some(error), true),
         };
+        let state_loaded = !matches!(error, Some(StateError::Io(_)));
         let engine = Self {
             store,
             notifier,
@@ -263,12 +269,19 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
             state: Mutex::new(state),
             view: Mutex::new(LastView::default()),
             signing: tokio::sync::Mutex::new(()),
+            state_loaded,
         };
-        if fresh {
+        if fresh && state_loaded {
             let state = engine.lock_state().clone();
             engine.persist(&state);
         }
         (engine, error)
+    }
+
+    /// `false` when the saved state exists but could not be read: the engine
+    /// then runs on defaults in memory and never saves, so the file survives.
+    pub fn state_loaded(&self) -> bool {
+        self.state_loaded
     }
 
     pub fn store(&self) -> &S {
@@ -606,7 +619,11 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
             paused_on: state.settings.paused_on,
             dry_run: state.settings.dry_run,
             session_expired: state.session_expired_at.is_some(),
-            last_error: view.last_error,
+            last_error: if self.state_loaded {
+                view.last_error
+            } else {
+                Some(ErrorKind::Storage)
+            },
         };
         match (&view.day, view.date) {
             (Some(DayView::NonWorking(status)), _) => {
@@ -826,6 +843,11 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
     }
 
     fn persist(&self, state: &AppState) {
+        if !self.state_loaded {
+            // Saving would replace the state that could not be read.
+            self.lock_view().last_error = Some(ErrorKind::Storage);
+            return;
+        }
         if let Err(error) = self.store.save(state) {
             eprintln!("puntual: {error}");
             self.lock_view().last_error = Some(ErrorKind::Storage);
@@ -1857,6 +1879,45 @@ mod tests {
         assert_eq!(error, Some(StateError::Corrupt("bad".into())));
         assert_eq!(saved(&engine).version, crate::domain::state::STATE_VERSION);
         assert!(engine.settings().dry_run);
+    }
+
+    #[tokio::test]
+    async fn state_that_could_not_be_read_is_never_overwritten() {
+        // The file is there but reading it failed (a lock held by antivirus or
+        // a sync tool, a permission glitch): it must survive this run.
+        let mut kept = state(false);
+        kept.settings.autostart = false;
+        let (engine, error) = Engine::load(
+            MemoryStateStore::with_state(kept.clone())
+                .with_load_error(StateError::Io("read: busy".into())),
+            RecordingNotifier::default(),
+            fast(),
+        );
+        assert_eq!(error, Some(StateError::Io("read: busy".into())));
+        // Runs on safe defaults in memory: dry run, so nothing is posted.
+        assert!(engine.settings().dry_run);
+        let provider = working_days(at(8, 0));
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::WouldSign(_)
+        ));
+        engine.set_paused_today(true, at(8, 1));
+        assert_eq!(engine.store().save_count(), 0);
+        assert_eq!(saved(&engine), kept);
+        assert_eq!(engine.snapshot().last_error, Some(ErrorKind::Storage));
+        assert!(!engine.state_loaded());
+        assert_eq!(provider.sign_calls(), 0);
+    }
+
+    #[test]
+    fn a_readable_or_missing_state_counts_as_loaded() {
+        assert!(live().state_loaded());
+        let (corrupt, _) = Engine::load(
+            MemoryStateStore::failing_next_load(StateError::Corrupt("bad".into())),
+            RecordingNotifier::default(),
+            fast(),
+        );
+        assert!(corrupt.state_loaded(), "the corrupt file was set aside");
     }
 
     #[test]

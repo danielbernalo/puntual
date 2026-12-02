@@ -103,7 +103,11 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let desktop = Arc::new(Desktop::new(engine));
     app.manage(Arc::clone(&desktop));
 
-    autostart::sync(&handle, desktop.engine.settings().autostart);
+    // Defaults stand in for settings that could not be read: they must not
+    // change the user's autostart registration.
+    if desktop.engine.state_loaded() {
+        autostart::sync(&handle, desktop.engine.settings().autostart);
+    }
     match tray::create(&handle, &desktop) {
         Ok(()) => desktop.has_tray.store(true, Ordering::Relaxed),
         Err(error) => eprintln!("puntual: could not create the tray icon: {error}"),
