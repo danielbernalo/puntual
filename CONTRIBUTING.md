@@ -67,13 +67,15 @@ often has a better answer than the one either of us walked in with.
    behaviour they cover, not in a commit per file type.
 
 4. **Open a pull request** against `main`. Fill in the template, link the issue
-   with `Closes #<number>`, and add exactly one `type:*` label. Keep it small:
+   with `Closes #<number>`, and say which `type:*` label fits (maintainers apply
+   labels; contributors from forks cannot). Keep it small:
    one concern per pull request. If a change grows past a few hundred lines,
    split it into a chain of pull requests that each stand on their own.
 5. **Review.** CI must be green on every platform. A maintainer reviews, and
    pushing new commits after a review asks for a fresh look.
 6. **Merge.** `main` is protected: changes land only through pull requests with
-   green CI, and history stays linear, so pull requests are merged by squash or
+   green CI on all platforms, the branch must be up to date with `main`, every
+   review conversation must be resolved, and history stays linear, so pull requests are merged by squash or
    rebase, never with a merge commit. Rebase on `main` instead of merging
    `main` into your branch.
 
@@ -81,7 +83,7 @@ often has a better answer than the one either of us walked in with.
 
 - `type:*` says what kind of change it is: `type:bug`, `type:feature`,
   `type:docs`, `type:refactor`, `type:chore`, `type:breaking-change`. Every
-  pull request has exactly one.
+  pull request ends up with exactly one; a maintainer applies it.
 - `status:*` tracks triage: new issues start as `status:needs-triage`, become
   `status:approved` once agreed, or `status:blocked` while they wait on
   something else.
@@ -161,7 +163,8 @@ Rules that keep it that way:
 
 - **Dependencies point inward.** `domain` depends on nothing else in the crate.
   `application` depends on `domain` and `ports`. Only `adapters` know about
-  HTTP, the keychain or Tauri.
+  HTTP and the keychain; Tauri glue (commands, windows, events) lives at the
+  edge, in `login.rs` and `lib.rs`, and never inside `domain` or `application`.
 - **New I/O means a new port.** If a use case needs something from the outside
   world, add a trait to `ports/` and implement it in `adapters/`. Use cases are
   tested against fakes, not against real adapters.
@@ -199,8 +202,8 @@ fixture there is anonymized:
 
 - ids are replaced with obvious placeholders (`1000001`,
   `00000000-0000-4000-8000-000000000003`);
-- names, company names and hosts are replaced with fictional ones (`ACME HQ`,
-  `acme.woffu.com`);
+- names and company names are replaced with fictional ones (`ACME HQ`,
+  `ACME SPAIN`); tests that need a company host use `acme.woffu.com`;
 - personal fields are removed or nulled, keeping only the shape and the values
   the code under test reads.
 

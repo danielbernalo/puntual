@@ -2,7 +2,7 @@ Closes #
 
 ## Type
 
-<!-- Exactly one, and add the matching type:* label. -->
+<!-- Exactly one. Maintainers apply the matching type:* label. -->
 
 - [ ] Bug fix — `type:bug`
 - [ ] New feature — `type:feature`
@@ -42,7 +42,7 @@ src-tauri/tests/fixtures/woffu/. Say what happens if Woffu changes or removes it
 ## Checklist
 
 - [ ] Linked an issue above (or this is a trivial fix)
-- [ ] Exactly one `type:*` label
+- [ ] The type above is set (a maintainer applies the `type:*` label)
 - [ ] Conventional Commit messages
 - [ ] Tests added or updated for the behavior change
 - [ ] `CHANGELOG.md` updated under `[Unreleased]` if behavior changed

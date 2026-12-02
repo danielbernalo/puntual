@@ -21,9 +21,10 @@ everything below is on `main`.
   calendar cannot be read, or an absence cannot be identified, the day is
   treated as non-working.
 - Signing rule: Puntual reads the current sign state first, signs once, and
-  verifies the sign was registered, without retrying. If the planned time has
-  already passed, it does not sign that past time on its own; it asks you
-  instead.
+  verifies the sign was registered, without retrying. A sign may still happen
+  automatically within a short catch-up window after its planned time (10
+  minutes by default); once that window has passed, Puntual does not sign on
+  its own and asks you instead.
 - Missed-sign detection for today and the previous working day.
 - Woffu client for the private web API, restricted to `https` `*.woffu.com`
   hosts, with redirects disabled and the session token kept out of error
