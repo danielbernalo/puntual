@@ -2245,12 +2245,14 @@ mod tests {
         assert_eq!(error, Some(StateError::Io("read: busy".into())));
         // Runs on safe defaults in memory: dry run, so nothing is posted.
         assert!(engine.settings().dry_run);
-        let provider = working_days(at(8, 0));
+        // 08:03 is due whatever the random seed: the default window plans the
+        // entry between 07:54 and 08:01, with 10 minutes to catch up.
+        let provider = working_days(at(8, 3));
         assert!(matches!(
-            engine.cycle(&provider, at(8, 0)).await,
+            engine.cycle(&provider, at(8, 3)).await,
             CycleReport::WouldSign(_)
         ));
-        engine.set_paused_today(true, at(8, 1));
+        engine.set_paused_today(true, at(8, 4));
         assert_eq!(engine.store().save_count(), 0);
         assert_eq!(saved(&engine), kept);
         assert_eq!(engine.snapshot().last_error, Some(ErrorKind::Storage));
