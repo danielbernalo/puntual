@@ -59,6 +59,7 @@ export function resolveOutcomeMessage(outcome: ResolveOutcome): string | null {
 
 /** One company host under woffu.com, e.g. "acme.woffu.com" (no port, path or nesting). */
 const WOFFU_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.woffu\.com$/;
+const NOT_COMPANIES = ["app", "www"];
 
 /**
  * URL of the company's Woffu web app, or null when `host` is not a single
@@ -67,7 +68,10 @@ const WOFFU_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.woffu\.com$/;
 export function woffuUrl(host: string | null): string | null {
   if (!host) return null;
   const normalized = host.toLowerCase();
-  return WOFFU_HOST.test(normalized) ? `https://${normalized}/` : null;
+  if (!WOFFU_HOST.test(normalized)) return null;
+  // Same rule as the Rust login (company_host): app and www are not companies.
+  const company = normalized.slice(0, -".woffu.com".length);
+  return NOT_COMPANIES.includes(company) ? null : `https://${normalized}/`;
 }
 
 /**

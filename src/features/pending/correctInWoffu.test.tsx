@@ -44,6 +44,8 @@ describe("woffuUrl", () => {
       "acme.woffu.com:8443",
       "-acme.woffu.com",
       "https://acme.woffu.com",
+      "app.woffu.com",
+      "WWW.woffu.com",
     ]) {
       expect(woffuUrl(host), String(host)).toBeNull();
     }
