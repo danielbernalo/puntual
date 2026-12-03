@@ -1775,10 +1775,14 @@ mod tests {
             engine.cycle(&provider, at(8, 0)).await,
             CycleReport::Signed(_)
         ));
+        let state = saved(&engine);
         assert_eq!(
-            saved(&engine).attempt(&entry_id()).unwrap().outcome,
+            state.attempt(&entry_id()).unwrap().outcome,
             AttemptOutcome::Confirmed
         );
+        assert_eq!(state.session_expired_at, None);
+        assert!(state.pending.is_empty());
+        assert_eq!(engine.notifier().bodies(), ["Entrada registrada 08:00"]);
         assert_eq!(provider.sign_calls(), 1);
     }
 
