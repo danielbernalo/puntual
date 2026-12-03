@@ -20,8 +20,10 @@ everything below is on `main`.
   calendar are skipped, including absences still pending approval. When the
   calendar cannot be read, or an absence cannot be identified, the day is
   treated as non-working.
-- Signing rule: Puntual reads the current sign state first, signs once, and
-  verifies the sign was registered, without retrying. A sign may still happen
+- Signing rule: Puntual reads the current sign state first, signs once (the
+  guarantee is kept by the persisted attempt ledger described under
+  "Scheduler core", not by a single cycle), and verifies the sign was
+  registered, without retrying. A sign may still happen
   automatically within a short catch-up window after its planned time (10
   minutes by default); once that window has passed, Puntual does not sign on
   its own and asks you instead.
@@ -34,10 +36,13 @@ everything below is on `main`.
   the resulting session is stored in the operating system keychain and removed
   on logout.
 - Scheduler core: each cycle signs today's next sign when it is due. Every
-  sign is written down as unconfirmed before it is sent, so a sign that could
-  not be confirmed (or an interrupted one) is never sent again on its own: it
-  becomes a decision for you. Manual and scheduled signs never run at the same
-  time.
+  sign attempt is saved to a persisted attempt ledger (as unconfirmed) before
+  it is sent. That ledger, not any single cycle, is what guarantees a sign is
+  never sent again automatically: unconfirmed, rejected and confirmed attempts
+  all block automatic re-signing, across cycles and restarts. A sign that could
+  not be confirmed (or an interrupted one) becomes a decision for you. If the
+  attempt cannot be saved, nothing is sent. Manual and scheduled signs never
+  run at the same time.
 - Dry run, on by default: Puntual plans and notifies "Puntual ficharía ahora"
   once per planned sign and never sends a sign.
 - Pending decisions for signs skipped while the computer was off or asleep,
@@ -126,6 +131,15 @@ everything below is on `main`.
   prompt nobody answers) no longer stalls Puntual: it counts as unavailable,
   no further prompts are opened while it waits, and you are notified once
   that Puntual cannot sign until the keychain can be read.
+- When Woffu refuses a sign and also refuses the read that follows, Puntual now
+  treats it as an expired session instead of a refused sign: it asks you once
+  to sign in again, never sends that sign again on its own, and keeps it as a
+  decision you can sign once you are back in. If the read that follows cannot
+  tell what happened, the sign is still reported as refused, and if it shows the
+  sign was registered anyway, it counts as signed.
+- "Sign now" while Puntual is checking your signs now says "Puntual está
+  comprobando tus fichajes, inténtalo en unos segundos" (in the tray and in the
+  app) instead of a generic message. Nothing is sent in that case.
 
 ### Security
 

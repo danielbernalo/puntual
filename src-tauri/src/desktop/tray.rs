@@ -117,12 +117,14 @@ fn headline(
     format!("{prefix}: {kind} {}", next.planned.format("%H:%M"))
 }
 
+/// Shown when "Fichar ahora" is refused because a cycle or a resolution holds
+/// the signing lock. Keep it identical to `signNowMessage("busy")` in the UI.
+const BUSY_MESSAGE: &str = "Puntual está comprobando tus fichajes, inténtalo en unos segundos";
+
 /// Feedback for "Fichar ahora" that the engine does not notify itself.
 pub fn sign_now_message(outcome: SignNowOutcome) -> Option<&'static str> {
     match outcome {
-        SignNowOutcome::Busy => {
-            Some("Ya hay un fichaje en curso. Inténtalo de nuevo en unos segundos.")
-        }
+        SignNowOutcome::Busy => Some(BUSY_MESSAGE),
         SignNowOutcome::Failed { error } => match error {
             ErrorKind::Network => Some("No se ha podido fichar: no hay conexión con Woffu."),
             ErrorKind::Unexpected => {
@@ -438,7 +440,7 @@ mod tests {
     fn sign_now_feedback_covers_what_the_engine_does_not_notify() {
         assert_eq!(
             sign_now_message(SignNowOutcome::Busy),
-            Some("Ya hay un fichaje en curso. Inténtalo de nuevo en unos segundos.")
+            Some("Puntual está comprobando tus fichajes, inténtalo en unos segundos")
         );
         assert_eq!(
             sign_now_message(SignNowOutcome::Failed {
