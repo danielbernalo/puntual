@@ -99,6 +99,19 @@ everything below is on `main`.
 
 ### Fixed
 
+- A sign made with "Sign now" no longer takes the place of a planned sign
+  (issue #21). Puntual now follows what Woffu shows instead of counting signs:
+  it signs a planned exit only while you are inside, a planned entry only while
+  you are outside (the day's first entry only when Woffu has no sign yet, and a
+  return from a break only while Woffu's last sign is the break exit Puntual
+  made), and the same rule decides which signs are reported as missing or can
+  be signed from a pending decision. A sign Puntual made and Woffu shows is
+  never asked about again after you sign by hand, and a day with no sign at
+  all reports its missing entry the same day. Hoy shows "Trabajando" or "Fuera" and the worked time from your real
+  Woffu signs against the day's schedule, lists those signs under "Fichajes en
+  Woffu", and marks a planned sign Puntual did not need to make as "No hizo
+  falta"; the diagnostics screen counts such a day as complete.
+
 - A sign request that times out or fails in transit is no longer treated as
   failed: Puntual reads the signs back, reports the sign as registered when it
   shows up, and otherwise marks it as unconfirmed. It is never sent again

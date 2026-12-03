@@ -40,7 +40,7 @@ export function TodayScreen({
 }: TodayScreenProps) {
   const nonWorking = isNonWorking(snapshot);
   const label = stateLabel(snapshot);
-  const { workedMinutes, totalMinutes } = workdayProgress(snapshot.plan, now);
+  const { workedMinutes, totalMinutes } = workdayProgress(snapshot.woffuSigns, snapshot.theoreticalMinutes, now);
   const today = snapshot.date ?? "";
   const canSign = session.loggedIn && !session.expired;
   const extra = snapshot.pending.length - 1;
@@ -74,12 +74,12 @@ export function TodayScreen({
             aria-label="Progreso de la jornada"
             aria-valuemin={0}
             aria-valuemax={totalMinutes}
-            aria-valuenow={workedMinutes}
+            aria-valuenow={Math.min(workedMinutes, totalMinutes)}
             className="h-2 overflow-hidden rounded-full bg-muted"
           >
             <div
               className="h-full bg-progress"
-              style={{ width: `${Math.round((workedMinutes / totalMinutes) * 100)}%` }}
+              style={{ width: `${Math.min(100, Math.round((workedMinutes / totalMinutes) * 100))}%` }}
             />
           </div>
           <p className="text-xs text-muted-foreground tabular-nums">
@@ -123,6 +123,21 @@ export function TodayScreen({
             </tbody>
           </table>
         </Card>
+      )}
+
+      {!nonWorking && snapshot.woffuSigns.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h2 id="woffu-signs" className="text-[11px] font-medium uppercase text-muted-foreground">
+            Fichajes en Woffu
+          </h2>
+          <ul aria-labelledby="woffu-signs" className="flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+            {snapshot.woffuSigns.map((sign) => (
+              <li key={`${sign.at}-${sign.kind}`}>
+                {SIGN_KIND_LABEL[sign.kind]} {formatTime(sign.at)}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {snapshot.pending.length > 0 && (

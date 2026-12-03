@@ -4,9 +4,9 @@ use chrono::{NaiveDate, NaiveDateTime};
 
 use super::PlanSettings;
 use crate::domain::day_status::DayStatus;
-use crate::domain::decision::{NextAction, next_action};
+use crate::domain::decision::{DayFacts, NextAction, RowRecord, next_action};
 use crate::domain::planner::{PlannedSign, SignKind, plan_day};
-use crate::ports::{ProviderError, TimeTrackingProvider};
+use crate::ports::{ProviderError, RegisteredSign, TimeTrackingProvider};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TickOutcome {
@@ -52,8 +52,9 @@ pub enum DayView {
     NonWorking(DayStatus),
     Working {
         plan: Vec<PlannedSign>,
-        /// Signs the provider already has for the day.
-        signs_done: usize,
+        signs: Vec<RegisteredSign>,
+        /// Breaks excluded.
+        theoretical_minutes: i64,
     },
 }
 
@@ -68,46 +69,58 @@ pub async fn read_day<P: TimeTrackingProvider>(
     if !status.is_working() {
         return Ok(DayView::NonWorking(status));
     }
-    let schedule = settings.effective_schedule(provider.schedule(date).await?);
+    let schedule = provider.schedule(date).await?;
+    let theoretical_minutes = schedule.total_minutes();
+    let schedule = settings.effective_schedule(schedule);
     let plan = plan_day(date, &schedule, settings.window, settings.seed);
-    let signs_done = provider.signs(date).await?.len();
-    Ok(DayView::Working { plan, signs_done })
+    let signs = provider.signs(date).await?;
+    Ok(DayView::Working {
+        plan,
+        signs,
+        theoretical_minutes,
+    })
 }
 
+/// Without Puntual's ledger a return from a break is never signed.
 pub async fn tick<P: TimeTrackingProvider>(
     provider: &P,
     now: NaiveDateTime,
     settings: &PlanSettings,
 ) -> Result<TickOutcome, ProviderError> {
-    let (plan, signs_done) = match read_day(provider, now.date(), settings).await? {
+    let (plan, signs) = match read_day(provider, now.date(), settings).await? {
         DayView::NonWorking(status) => return Ok(TickOutcome::NonWorking(status)),
-        DayView::Working { plan, signs_done } => (plan, signs_done),
+        DayView::Working { plan, signs, .. } => (plan, signs),
+    };
+    let records = vec![RowRecord::default(); plan.len()];
+    let day = DayFacts {
+        plan: &plan,
+        records: &records,
+        last: signs.last().map(|s| s.kind),
+        in_doubt: &[],
     };
 
-    Ok(
-        match next_action(&plan, signs_done, now, settings.catch_up) {
-            NextAction::Complete => TickOutcome::Complete,
-            NextAction::WaitUntil { at, index } => TickOutcome::Waiting {
-                at,
-                kind: plan[index].kind,
-            },
-            NextAction::NeedsDecision { indexes } => {
-                TickOutcome::NeedsDecision(indexes.into_iter().map(|i| plan[i]).collect())
-            }
-            NextAction::SignNow { index } => {
-                let PlannedSign { kind, planned, .. } = plan[index];
-                match post_and_verify(provider, now, settings, signs_done).await? {
-                    SignCheck::Confirmed => TickOutcome::Signed { kind, planned },
-                    SignCheck::NotVisible => TickOutcome::SignNotRegistered { kind },
-                    SignCheck::Unknown(reason) => TickOutcome::SignUnconfirmed {
-                        kind,
-                        planned,
-                        reason,
-                    },
-                }
-            }
+    Ok(match next_action(&day, now, settings.catch_up) {
+        NextAction::Complete => TickOutcome::Complete,
+        NextAction::WaitUntil { at, index } => TickOutcome::Waiting {
+            at,
+            kind: plan[index].kind,
         },
-    )
+        NextAction::NeedsDecision { index }
+        | NextAction::Blocked { index }
+        | NextAction::InDoubt { index } => TickOutcome::NeedsDecision(vec![plan[index]]),
+        NextAction::SignNow { index } => {
+            let PlannedSign { kind, planned, .. } = plan[index];
+            match post_and_verify(provider, now, settings, signs.len()).await? {
+                SignCheck::Confirmed => TickOutcome::Signed { kind, planned },
+                SignCheck::NotVisible => TickOutcome::SignNotRegistered { kind },
+                SignCheck::Unknown(reason) => TickOutcome::SignUnconfirmed {
+                    kind,
+                    planned,
+                    reason,
+                },
+            }
+        }
+    })
 }
 
 /// Signs once and checks the sign was registered, telling a sign that is not

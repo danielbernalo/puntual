@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { TodayScreen, type TodayScreenProps } from "./TodayScreen";
-import { pendingDecision, planEntry, session, snapshot } from "@/test/fixtures";
+import { pendingDecision, planEntry, session, snapshot, woffuSign } from "@/test/fixtures";
 
 const NOW = new Date("2026-12-03T10:00:00");
 
@@ -31,13 +31,81 @@ const fullDay = [
 
 describe("TodayScreen", () => {
   it("shows Trabajando after an entry and the scheduled total", () => {
-    setup({ snapshot: snapshot({ plan: fullDay }) });
+    setup({
+      snapshot: snapshot({
+        plan: fullDay,
+        woffuSigns: [woffuSign({ at: "2026-12-03T08:02:00", kind: "in" })],
+        theoreticalMinutes: 480,
+      }),
+    });
     expect(screen.getByText("Trabajando")).toBeInTheDocument();
     expect(screen.getByText(/de 8h/)).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Progreso de la jornada" })).toHaveAttribute(
       "aria-valuenow",
       "118",
     );
+  });
+
+  it("reads the state and the worked time from Woffu, not from the plan rows", () => {
+    // The reporter's day: entry by hand, then "Fichar ahora" twice.
+    setup({
+      now: new Date("2026-12-03T13:23:00"),
+      snapshot: snapshot({
+        plan: [
+          planEntry({ kind: "in", theoretical: "2026-12-03T08:00:00", planned: "2026-12-03T07:56:00", status: "notNeeded" }),
+          planEntry({ kind: "out", theoretical: "2026-12-03T17:00:00", planned: "2026-12-03T17:02:00", status: "planned" }),
+        ],
+        woffuSigns: [
+          woffuSign({ at: "2026-12-03T08:05:33", kind: "in" }),
+          woffuSign({ at: "2026-12-03T13:21:46", kind: "out" }),
+          woffuSign({ at: "2026-12-03T13:22:37", kind: "in" }),
+        ],
+        theoreticalMinutes: 480,
+      }),
+    });
+    expect(screen.getByText("Trabajando")).toBeInTheDocument();
+    expect(screen.getByText("5h 17min de 8h")).toBeInTheDocument();
+    const rows = within(screen.getByRole("table", { name: "Plan de fichajes" })).getAllByRole("row");
+    expect(within(rows[1]).getByText("No hizo falta")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Pendiente")).toBeInTheDocument();
+    const signs = screen.getByRole("list", { name: "Fichajes en Woffu" });
+    expect(within(signs).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Entrada 08:05",
+      "Salida 13:21",
+      "Entrada 13:22",
+    ]);
+    expect(screen.getByRole("heading", { name: "Fichajes en Woffu" })).toBeInTheDocument();
+  });
+
+  it("shows Fuera after a manual exit even if the plan rows are done", () => {
+    setup({
+      now: new Date("2026-12-03T16:30:00"),
+      snapshot: snapshot({
+        plan: [planEntry({ status: "done" }), planEntry({ kind: "out", theoretical: "2026-12-03T17:00:00", status: "planned" })],
+        woffuSigns: [woffuSign({ at: "2026-12-03T08:00:00", kind: "in" }), woffuSign({ at: "2026-12-03T16:00:00", kind: "out" })],
+        theoreticalMinutes: 480,
+      }),
+    });
+    expect(screen.getByText("Fuera")).toBeInTheDocument();
+    expect(screen.getByText("8h de 8h")).toBeInTheDocument();
+  });
+
+  it("caps the bar at full width but shows the real worked time", () => {
+    setup({
+      snapshot: snapshot({
+        woffuSigns: [woffuSign({ at: "2026-12-03T08:00:00", kind: "in" })],
+        theoreticalMinutes: 60,
+      }),
+    });
+    expect(screen.getByText("2h de 1h")).toBeInTheDocument();
+    const bar = screen.getByRole("progressbar", { name: "Progreso de la jornada" });
+    expect(bar.firstElementChild).toHaveStyle({ width: "100%" });
+  });
+
+  it("labels a simulated sign as Modo prueba", () => {
+    setup({ snapshot: snapshot({ plan: [planEntry({ status: "dryRun" })] }) });
+    const table = screen.getByRole("table", { name: "Plan de fichajes" });
+    expect(within(table).getByText("Modo prueba")).toBeInTheDocument();
   });
 
   it("shows Fuera before the first sign", () => {

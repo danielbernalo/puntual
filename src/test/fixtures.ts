@@ -4,6 +4,7 @@ import type {
   SessionStatus,
   SettingsView,
   StatusSnapshot,
+  WoffuSign,
 } from "@/lib/ipc";
 
 export const TODAY = "2026-12-03";
@@ -16,6 +17,10 @@ export function planEntry(overrides: Partial<PlanEntry> = {}): PlanEntry {
     status: "planned",
     ...overrides,
   };
+}
+
+export function woffuSign(overrides: Partial<WoffuSign> = {}): WoffuSign {
+  return { at: `${TODAY}T08:05:00`, kind: "in", ...overrides };
 }
 
 export function pendingDecision(overrides: Partial<PendingDecision> = {}): PendingDecision {
@@ -43,6 +48,8 @@ export function snapshot(overrides: Partial<StatusSnapshot> = {}): StatusSnapsho
     dayNames: [],
     plan: [],
     nextSign: null,
+    woffuSigns: [],
+    theoreticalMinutes: null,
     pending: [],
     pendingCount: 0,
     paused: false,

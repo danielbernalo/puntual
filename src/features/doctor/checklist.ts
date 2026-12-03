@@ -1,5 +1,5 @@
 import { formatTime } from "@/app/format";
-import type { SessionStatus, StatusSnapshot } from "@/lib/ipc";
+import type { PlanEntry, SessionStatus, StatusSnapshot } from "@/lib/ipc";
 
 export type CheckStatus = "ok" | "warn" | "error" | "pending";
 export type FixAction =
@@ -87,6 +87,8 @@ function scheduleItem({ snapshot }: ChecklistInput): ChecklistItem {
   return { id: "schedule", label, status: "warn", message: "No hay horario cargado para hoy.", fix: { action: "refresh", label: "Actualizar" } };
 }
 
+const FINISHED = new Set<PlanEntry["status"]>(["done", "dryRun", "notNeeded"]);
+
 function nextSignItem({ snapshot }: ChecklistInput): ChecklistItem {
   const label = "Próximo fichaje planificado";
   const { nextSign, plan, day, paused } = snapshot;
@@ -99,7 +101,7 @@ function nextSignItem({ snapshot }: ChecklistInput): ChecklistItem {
   if (day !== null && NON_WORKING.has(day)) {
     return { id: "nextSign", label, status: "ok", message: "Sin fichajes hoy: día no laborable." };
   }
-  if (plan.length > 0 && plan.every((e) => e.status === "done" || e.status === "dryRun")) {
+  if (plan.length > 0 && plan.every((e) => FINISHED.has(e.status))) {
     return { id: "nextSign", label, status: "ok", message: "Jornada completa" };
   }
   return { id: "nextSign", label, status: "warn", message: "No hay ningún fichaje planificado.", fix: { action: "refresh", label: "Actualizar" } };

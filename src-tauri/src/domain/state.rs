@@ -61,6 +61,8 @@ pub struct SignRef {
     pub kind: SignKind,
     pub theoretical: NaiveDateTime,
     pub planned: NaiveDateTime,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
 }
 
 impl SignRef {
@@ -71,6 +73,7 @@ impl SignRef {
             kind: sign.kind,
             theoretical: sign.theoretical,
             planned: sign.planned,
+            manual: false,
         }
     }
 
@@ -82,7 +85,11 @@ impl SignRef {
             SignKind::In => "in",
             SignKind::Out => "out",
         };
-        format!("{}-{kind}", self.theoretical.format("%Y-%m-%dT%H:%M"))
+        let manual = if self.manual { "-manual" } else { "" };
+        format!(
+            "{}-{kind}{manual}",
+            self.theoretical.format("%Y-%m-%dT%H:%M")
+        )
     }
 }
 
@@ -291,6 +298,7 @@ mod tests {
             },
             theoretical: at(day, h, 0),
             planned: at(day, h, 0) - Duration::minutes(3),
+            manual: false,
         }
     }
 
@@ -333,6 +341,24 @@ mod tests {
         };
         assert_eq!(rejittered.id(), morning.id());
         assert_eq!(sign(2, 1, 17).id(), "2026-12-02T17:00-out");
+    }
+
+    #[test]
+    fn a_manual_sign_has_its_own_id_and_old_states_still_load() {
+        let manual = SignRef {
+            manual: true,
+            ..sign(2, 1, 17)
+        };
+        assert_eq!(manual.id(), "2026-12-02T17:00-out-manual");
+        let json = serde_json::to_value(manual).unwrap();
+        assert_eq!(json["manual"], true);
+        assert_eq!(serde_json::from_value::<SignRef>(json).unwrap(), manual);
+        let planned = serde_json::to_value(sign(2, 1, 17)).unwrap();
+        assert!(planned.get("manual").is_none());
+        assert_eq!(
+            serde_json::from_value::<SignRef>(planned).unwrap(),
+            sign(2, 1, 17)
+        );
     }
 
     #[test]
