@@ -5,7 +5,8 @@ theoretical schedule your company defines, with a few minutes of natural variati
 It skips weekends, holidays, vacations and absences from your Woffu calendar, and
 notifies you when today's or the previous working day's sign is missing.
 
-> **Status:** early development. Not usable yet.
+> **Status:** early development. Dry run is on by default: signing against a live
+> Woffu account has not been verified yet.
 
 ## Disclaimer
 
@@ -48,6 +49,30 @@ src-tauri/src/
   adapters/      Woffu HTTP client, OS keychain, SQLite log, Tauri notifications
 src/             React + TypeScript + Tailwind CSS v4 + shadcn/ui
 ```
+
+## Install
+
+Installers are attached to each [GitHub release](https://github.com/danielbernalo/puntual/releases):
+
+| System | File |
+|---|---|
+| Linux | `.AppImage` (any distribution), `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE) |
+| macOS | `.dmg`: `aarch64` for Apple silicon, `x64` for Intel |
+| Windows | `.msi` or `-setup.exe` |
+
+The builds are **not code-signed yet**, so the system warns you the first time:
+
+- **macOS**: if it says Puntual "is damaged" or "cannot be opened", move it to
+  Applications and run `xattr -dr com.apple.quarantine /Applications/Puntual.app`,
+  or right-click the app, choose **Open** and confirm.
+- **Windows**: SmartScreen shows "Windows protected your PC". Choose
+  **More info** → **Run anyway**.
+- **Linux**: make the AppImage executable (`chmod +x Puntual_*.AppImage`). The tray
+  icon needs AppIndicator support; on GNOME install the
+  [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
+
+Puntual starts in **dry run**: it shows what it would sign but sends nothing
+until you turn dry run off in Ajustes.
 
 ## Development
 

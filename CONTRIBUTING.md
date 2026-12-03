@@ -222,12 +222,28 @@ changes behaviour adds a line under `## [Unreleased]`, in the right section
 uses Puntual rather than for someone who reads the code, with a link to the
 pull request.
 
-No version has been released yet. When one is cut, the maintainer moves the
-`Unreleased` entries under a new version heading, keeps the version in
-`package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` in sync,
-and tags the release `v<version>`. Versions follow
-[Semantic Versioning](https://semver.org); while Puntual is below 1.0, only the
-latest `main` is supported.
+### Cutting a release
+
+Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml)
+and published by a maintainer:
+
+1. On `main`, move the `Unreleased` entries of the changelog under a new
+   `## [<version>] - <date>` heading.
+2. Set the same version in `package.json`, `src-tauri/Cargo.toml` and
+   `src-tauri/tauri.conf.json`, and check it with
+   `node scripts/check-version.mjs`. Merge that through a pull request.
+3. Tag the merge commit and push the tag:
+   `git tag v<version> && git push origin v<version>`.
+4. The workflow checks that the tag matches the version, then builds Linux,
+   macOS (Apple silicon and Intel) and Windows installers and uploads them to a
+   **draft** release.
+5. Download and try at least one installer, then publish the draft on GitHub.
+
+Pull requests that change the release setup build the same installers as
+workflow artifacts without creating a release. Builds are not code-signed yet.
+
+Versions follow [Semantic Versioning](https://semver.org); while Puntual is
+below 1.0, only the latest release is supported.
 
 ## Comments
 
