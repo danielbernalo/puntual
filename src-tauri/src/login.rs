@@ -72,10 +72,13 @@ pub fn company_host(url: &str) -> Option<String> {
 }
 
 /// The root address of a company's Woffu site, from a stored host. The host is
-/// parsed as part of a URL and rebuilt, so only a valid company host (see
-/// [`company_host`]) gives an address, without user info, port or path.
+/// parsed as part of a URL and must come back unchanged (apart from case) as a
+/// valid company host (see [`company_host`]): anything the parser would drop or
+/// rewrite, such as user info, a port, a path or a trailing dot, gives `None`.
 pub fn woffu_home_url(host: &str) -> Option<String> {
-    company_host(&format!("https://{host}/")).map(|host| format!("https://{host}/"))
+    company_host(&format!("https://{host}/"))
+        .filter(|parsed| parsed.eq_ignore_ascii_case(host))
+        .map(|parsed| format!("https://{parsed}/"))
 }
 
 /// The company Woffu address of the stored session, or why there is none.
@@ -723,11 +726,18 @@ mod tests {
     }
 
     #[test]
-    fn woffu_home_url_drops_user_info_and_paths() {
-        assert_eq!(
-            woffu_home_url("user@acme.woffu.com").as_deref(),
-            Some("https://acme.woffu.com/")
-        );
+    fn woffu_home_url_refuses_hosts_the_url_parser_would_rewrite() {
+        for host in [
+            "user@acme.woffu.com",
+            "u:p@acme.woffu.com",
+            "acme.woffu.com:443",
+            "acme.woffu.com/../x",
+            "acme.woffu.com.",
+            " acme.woffu.com",
+            "acme%2Ewoffu.com",
+        ] {
+            assert_eq!(woffu_home_url(host), None, "{host}");
+        }
     }
 
     #[test]

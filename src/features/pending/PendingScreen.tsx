@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CommandError, openWoffu, resolveDecision, type Resolution } from "@/lib/ipc";
+import { CommandError, openWoffu, resolveDecision, toCommandError, type Resolution } from "@/lib/ipc";
 import { commandErrorMessage } from "@/app/messages";
 import type { PendingScreenProps } from "@/app/types";
 import { PendingList } from "./PendingList";
@@ -37,8 +37,15 @@ export function PendingScreen({ snapshot, session, refreshSnapshot }: PendingScr
     try {
       await openWoffu();
       setOpenedIds((current) => (current.includes(id) ? current : [...current, id]));
-    } catch {
-      setMessages((current) => ({ ...current, [id]: "No se pudo abrir Woffu en el navegador." }));
+    } catch (rejection) {
+      const error = toCommandError(rejection);
+      // "unavailable" means the browser could not be opened; other codes say why
+      // there was nothing to open (no session, keychain locked).
+      const message =
+        error.code === "unavailable" || error.code === "unknown"
+          ? "No se pudo abrir Woffu en el navegador."
+          : commandErrorMessage(error);
+      setMessages((current) => ({ ...current, [id]: message }));
     }
   };
 

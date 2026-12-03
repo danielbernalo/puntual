@@ -166,6 +166,20 @@ describe("PendingScreen: correct in Woffu", () => {
     expect(screen.queryByRole("button", { name: "Ya lo corregí" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["noSession", "No hay sesión iniciada en Woffu."],
+    ["keychainUnavailable", "No se pudo acceder al llavero del sistema."],
+  ])("explains why Woffu could not be opened: %s", async (code, message) => {
+    backend.on("open_woffu", () => {
+      throw { error: code };
+    });
+    render(<PendingScreen {...base()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Corregir en Woffu" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText("No se pudo abrir Woffu en el navegador.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ya lo corregí" })).not.toBeInTheDocument();
+  });
+
   it("does not offer the button without a valid Woffu host", () => {
     render(<PendingScreen {...base({ session: session({ host: "evil.com" }) })} />);
     expect(screen.queryByRole("button", { name: /en Woffu/ })).not.toBeInTheDocument();
