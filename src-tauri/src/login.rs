@@ -28,9 +28,11 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::adapters::keychain::KeychainCredentialStore;
 use crate::adapters::woffu::token::WoffuToken;
+use crate::desktop::commands::CommandError;
 use crate::ports::{CredentialError, CredentialStore, StoredSession};
 
 pub const LOGIN_WINDOW: &str = "woffu-login";
@@ -67,6 +69,23 @@ pub fn company_host(url: &str) -> Option<String> {
     let company = host.strip_suffix(".woffu.com")?;
     let valid = !company.is_empty() && !company.contains('.') && !["app", "www"].contains(&company);
     valid.then_some(host)
+}
+
+/// `None` unless the host survives URL parsing unchanged, so nothing can be smuggled in.
+pub fn woffu_home_url(host: &str) -> Option<String> {
+    company_host(&format!("https://{host}/"))
+        .filter(|parsed| parsed.eq_ignore_ascii_case(host))
+        .map(|parsed| format!("https://{parsed}/"))
+}
+
+pub fn woffu_url_from(
+    loaded: Result<Option<StoredSession>, CredentialError>,
+) -> Result<String, CommandError> {
+    match loaded {
+        Ok(Some(session)) => woffu_home_url(&session.host).ok_or(CommandError::NoSession),
+        Ok(None) | Err(CredentialError::Malformed) => Err(CommandError::NoSession),
+        Err(CredentialError::Unavailable(_)) => Err(CommandError::KeychainUnavailable),
+    }
 }
 
 /// The session to store once the login finished: a valid, unexpired token cookie
@@ -310,6 +329,22 @@ pub async fn session_status() -> SessionStatus {
             ))
         });
     SessionStatus::from_load(loaded, Utc::now())
+}
+
+/// Built in Rust so the window needs no permission to open URLs.
+#[tauri::command]
+pub async fn open_woffu(app: AppHandle) -> Result<(), CommandError> {
+    let loaded = tauri::async_runtime::spawn_blocking(|| KeychainCredentialStore.load())
+        .await
+        .unwrap_or_else(|_| {
+            Err(CredentialError::Unavailable(
+                "the keychain task failed".to_string(),
+            ))
+        });
+    let url = woffu_url_from(loaded)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| CommandError::Unavailable)
 }
 
 /// Clears the stored session, then deletes Woffu cookies so the next login does
@@ -649,5 +684,78 @@ mod tests {
             token: "garbage".into(),
         };
         assert_eq!(SessionStatus::of(Some(&broken), at(EXP)), logged_out);
+    }
+
+    #[test]
+    fn woffu_home_url_is_the_root_of_a_company_host() {
+        assert_eq!(
+            woffu_home_url("acme.woffu.com").as_deref(),
+            Some("https://acme.woffu.com/")
+        );
+        assert_eq!(
+            woffu_home_url("ACME-es.Woffu.com").as_deref(),
+            Some("https://acme-es.woffu.com/")
+        );
+    }
+
+    #[test]
+    fn woffu_home_url_refuses_anything_else() {
+        for host in [
+            "",
+            "woffu.com",
+            "app.woffu.com",
+            "www.woffu.com",
+            "a.b.woffu.com",
+            "evil.com",
+            "acme.woffu.com.evil.com",
+            "evil.com/x.woffu.com",
+            "evil.com?a.woffu.com",
+            "evil.com#a.woffu.com",
+            "evil.com\\x.woffu.com",
+            "acme.woffu.com@evil.com",
+            "acme.woffu.com:8443",
+        ] {
+            assert_eq!(woffu_home_url(host), None, "{host}");
+        }
+    }
+
+    #[test]
+    fn woffu_home_url_refuses_hosts_the_url_parser_would_rewrite() {
+        for host in [
+            "user@acme.woffu.com",
+            "u:p@acme.woffu.com",
+            "acme.woffu.com:443",
+            "acme.woffu.com/../x",
+            "acme.woffu.com.",
+            " acme.woffu.com",
+            "acme%2Ewoffu.com",
+        ] {
+            assert_eq!(woffu_home_url(host), None, "{host}");
+        }
+    }
+
+    #[test]
+    fn the_woffu_url_comes_only_from_a_stored_session() {
+        let stored = |host: &str| StoredSession {
+            host: host.into(),
+            token: "not-read".into(),
+        };
+        assert_eq!(
+            woffu_url_from(Ok(Some(stored("acme.woffu.com")))),
+            Ok("https://acme.woffu.com/".to_string())
+        );
+        assert_eq!(
+            woffu_url_from(Ok(Some(stored("evil.com/x.woffu.com")))),
+            Err(CommandError::NoSession)
+        );
+        assert_eq!(woffu_url_from(Ok(None)), Err(CommandError::NoSession));
+        assert_eq!(
+            woffu_url_from(Err(CredentialError::Malformed)),
+            Err(CommandError::NoSession)
+        );
+        assert_eq!(
+            woffu_url_from(Err(CredentialError::Unavailable("locked".into()))),
+            Err(CommandError::KeychainUnavailable)
+        );
     }
 }
