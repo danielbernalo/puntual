@@ -68,3 +68,23 @@ describe("checkVersions", () => {
     expect(result.errors).toEqual(["No version found in src-tauri/tauri.conf.json"]);
   });
 });
+
+describe("command line", () => {
+  it("still checks when run through a symlink", async () => {
+    const { mkdtempSync, symlinkSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join, resolve } = await import("node:path");
+    const { spawnSync } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "check-version-"));
+    try {
+      const link = join(dir, "check-version.mjs");
+      // Vitest runs from the repository root; import.meta.url is not a file URL under jsdom.
+      symlinkSync(resolve("scripts/check-version.mjs"), link);
+      const run = spawnSync(process.execPath, [link, "v999.0.0"], { encoding: "utf8" });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('Tag "v999.0.0" does not match version');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -5,7 +5,7 @@
 // Usage: node scripts/check-version.mjs [tag]
 // The release workflow passes the pushed tag (e.g. v0.2.0 or refs/tags/v0.2.0).
 
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -60,7 +60,11 @@ export function checkVersions(versions, tag) {
   return { ok: errors.length === 0, version, errors };
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+// Node resolves symlinks for the main module but not in process.argv[1], so
+// compare real paths; otherwise a symlinked checkout would skip the check.
+const isMain =
+  Boolean(process.argv[1]) &&
+  realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
 if (isMain) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const result = checkVersions(
