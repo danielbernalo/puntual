@@ -1,7 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { PendingList, type PendingListProps } from "./PendingList";
 import { PendingScreen } from "./PendingScreen";
 import { correctionSteps, woffuUrl } from "./pending";
@@ -11,7 +10,6 @@ import { pendingDecision, session, settings, snapshot } from "@/test/fixtures";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 
 function decision(
   reason: "catchUp" | "unconfirmed" | "missed" | "rejected",
@@ -138,13 +136,13 @@ describe("PendingScreen: correct in Woffu", () => {
 
   beforeEach(() => {
     backend = createBackend();
-    vi.mocked(openUrl).mockReset().mockResolvedValue(undefined);
   });
 
-  it("opens the company Woffu without resolving the decision", async () => {
+  it("asks the backend to open the company Woffu without resolving the decision", async () => {
     render(<PendingScreen {...base()} />);
     await userEvent.click(screen.getByRole("button", { name: "Corregir en Woffu" }));
-    expect(openUrl).toHaveBeenCalledWith("https://acme.woffu.com/");
+    // The backend builds the address from the stored session; the window passes none.
+    expect(backend.calls().filter(([cmd]) => cmd === "open_woffu")).toEqual([["open_woffu", undefined]]);
     expect(backend.calls().filter(([cmd]) => cmd === "resolve_decision")).toEqual([]);
     expect(await screen.findByRole("button", { name: "Ya lo corregí" })).toBeInTheDocument();
   });
@@ -159,7 +157,9 @@ describe("PendingScreen: correct in Woffu", () => {
   });
 
   it("shows a message when the browser cannot be opened", async () => {
-    vi.mocked(openUrl).mockRejectedValue(new Error("no handler"));
+    backend.on("open_woffu", () => {
+      throw { error: "unavailable" };
+    });
     render(<PendingScreen {...base()} />);
     await userEvent.click(screen.getByRole("button", { name: "Corregir en Woffu" }));
     expect(await screen.findByText("No se pudo abrir Woffu en el navegador.")).toBeInTheDocument();

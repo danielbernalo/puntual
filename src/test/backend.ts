@@ -33,6 +33,7 @@ export function createBackend(handlers: Record<string, Handler> = {}): Backend {
     update_settings: () => settings(),
     open_woffu_login: () => undefined,
     logout: () => undefined,
+    open_woffu: () => undefined,
     ...handlers,
   };
   const calls: [string, unknown][] = [];

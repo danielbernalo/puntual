@@ -25,6 +25,7 @@ pub fn run() {
             login::open_woffu_login,
             login::session_status,
             login::logout,
+            login::open_woffu,
             desktop::commands::status_snapshot,
             desktop::commands::pending_decisions,
             desktop::commands::resolve_decision,
