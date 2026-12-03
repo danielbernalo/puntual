@@ -176,6 +176,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 export const openWoffuLogin = () => call<void>("open_woffu_login");
 export const sessionStatus = () => call<SessionStatus>("session_status");
 export const logout = () => call<void>("logout");
+export const openWoffu = () => call<void>("open_woffu");
 export const statusSnapshot = () => call<StatusSnapshot>("status_snapshot");
 export const pendingDecisions = () => call<PendingDecision[]>("pending_decisions");
 export const resolveDecision = (id: string, action: Resolution) =>

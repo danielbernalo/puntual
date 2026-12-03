@@ -148,5 +148,7 @@ everything below is on `main`.
   build (see "Verify a download" in the README).
 - Installers are built without any write access to the repository. Only a
   final job that runs no project code uploads them to the draft release.
+- The app window can no longer open URLs. "Corregir en Woffu" asks the Rust
+  side, which opens only the company Woffu address of the stored session.
 
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main
