@@ -109,6 +109,9 @@ describe("command line", () => {
         expect(hash, name).toBe(actual);
       }
       expect(sums.trimEnd().split("\n")).toHaveLength(7);
+      for (const { from, name } of planAssets(complete).files) {
+        expect(readFileSync(join(dir, "dist", name), "utf8"), name).toBe(`contents of ${from}`);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

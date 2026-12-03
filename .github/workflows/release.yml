@@ -184,5 +184,17 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: dist/*
+      # Checked again right before uploading, in case the draft was published meanwhile.
+      # This endpoint returns published releases only, so 404 means it is still a draft.
       - name: Upload the installers and SHA256SUMS
-        run: gh release upload "$TAG" dist/* --clobber
+        run: |
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" --silent 2> error.txt; then
+            echo "::error::Release $TAG was published while this job ran; nothing was uploaded."
+            exit 1
+          fi
+          if ! grep -q "HTTP 404" error.txt; then
+            cat error.txt
+            echo "::error::Could not check whether release $TAG is published."
+            exit 1
+          fi
+          gh release upload "$TAG" dist/* --clobber
