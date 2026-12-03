@@ -1,11 +1,41 @@
+import { useState } from "react";
+import { CommandError, resolveDecision, type Resolution } from "@/lib/ipc";
+import { commandErrorMessage } from "@/app/messages";
 import type { PendingScreenProps } from "@/app/types";
+import { PendingList } from "./PendingList";
+import { resolveOutcomeMessage } from "./pending";
 
-/** Placeholder: replaced by its feature owner. Keep the exported name and props. */
-export function PendingScreen(_props: PendingScreenProps) {
+/** Container: owns the IPC calls and the per-card state. */
+export function PendingScreen({ snapshot, refreshSnapshot }: PendingScreenProps) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<string, string>>({});
+
+  const resolve = async (id: string, action: Resolution) => {
+    setBusyId(id);
+    setMessages(({ [id]: _dropped, ...rest }) => rest);
+    let message: string | null = null;
+    try {
+      message = resolveOutcomeMessage(await resolveDecision(id, action));
+    } catch (error) {
+      message = commandErrorMessage(error instanceof CommandError ? error : new CommandError("unknown"));
+    }
+    if (message) setMessages((current) => ({ ...current, [id]: message }));
+    try {
+      await refreshSnapshot();
+    } catch {
+      // The next status-changed event refreshes it anyway.
+    }
+    setBusyId(null);
+  };
+
   return (
-    <section data-testid="pending-screen" aria-label="Pendientes" className="p-4">
-      <h2 className="text-base font-semibold">Pendientes</h2>
-      <p className="text-sm text-muted-foreground">Próximamente.</p>
-    </section>
+    <PendingList
+      decisions={snapshot.pending}
+      today={snapshot.date}
+      busyId={busyId}
+      messages={messages}
+      onSignNow={(id) => void resolve(id, "signNow")}
+      onIgnore={(id) => void resolve(id, "ignore")}
+    />
   );
 }
