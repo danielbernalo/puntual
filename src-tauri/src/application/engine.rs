@@ -149,7 +149,8 @@ pub enum ResolveOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "outcome")]
 pub enum SignNowOutcome {
-    /// Another sign is in progress; nothing was posted.
+    /// A cycle, a resolution or another sign holds the signing lock (even
+    /// one that is only reading); nothing was posted.
     Busy,
     Signed {
         kind: SignKind,
@@ -2286,6 +2287,21 @@ mod tests {
                 assert_eq!(manual, SignNowOutcome::Busy);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_manual_sign_while_a_cycle_holds_the_lock_is_busy_and_posts_nothing() {
+        let engine = live();
+        let provider = working_days(at(8, 0));
+        let before = saved(&engine);
+        let _cycle_is_reading = engine.signing.lock().await;
+        assert_eq!(
+            engine.sign_now(&provider, at(8, 0)).await,
+            SignNowOutcome::Busy
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert!(engine.notifier().sent().is_empty());
+        assert_eq!(saved(&engine), before, "no attempt was persisted");
     }
 
     #[tokio::test]
