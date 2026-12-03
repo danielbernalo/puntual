@@ -85,8 +85,10 @@ shasum -a 256 -c SHA256SUMS --ignore-missing     # macOS
 gh attestation verify <installer-file> --repo danielbernalo/puntual   # any OS
 ```
 
-On Windows, compare `Get-FileHash .\Puntual_*_x64-setup.exe` with the line in
-`SHA256SUMS`, or run the same `gh attestation verify` command.
+On Windows, run `Get-FileHash <installer-file>` (for the `.msi` or the
+`setup.exe`) and compare the hash with its line in `SHA256SUMS`; PowerShell
+prints it in uppercase, so ignore the case. Or run the same
+`gh attestation verify` command.
 `gh attestation verify` needs the [GitHub CLI](https://cli.github.com) signed in
 (`gh auth login`).
 

@@ -234,10 +234,13 @@ and published by a maintainer:
    `node scripts/check-version.mjs`. Merge that through a pull request.
 3. Tag the merge commit and push the tag:
    `git tag v<version> && git push origin v<version>`.
-4. The workflow checks that the tag matches the version and builds Linux,
+4. The workflow checks that the tag matches the version and that its release
+   is not published yet, then builds Linux,
    macOS (Apple silicon and Intel) and Windows installers without any write
-   token. A last job, which runs no project code, attests their build
-   provenance and uploads them with `SHA256SUMS` to a **draft** release.
+   token. `scripts/collect-release-assets.mjs` checks that every installer is
+   there and writes `SHA256SUMS`. A last job, which runs no project code,
+   creates or reuses the **draft** release, attests the build provenance of
+   every file and uploads them.
 5. Download and try at least one installer, check it with
    `gh attestation verify <file> --repo danielbernalo/puntual`, then publish the
    draft on GitHub.
@@ -252,9 +255,10 @@ If only the last job, `release` (shown as "Draft release"), fails, for example
 during a GitHub API outage, use "Re-run failed jobs". It reuses the installers
 already built and checksummed by that run, which are kept for as long as
 `retention-days` on the `release-assets` upload in
-`.github/workflows/release.yml` says (7 days). "Re-run all jobs" would rebuild
+`.github/workflows/release.yml` says. "Re-run all jobs" would rebuild
 every platform instead. Once those files have expired, delete the draft and
-push a new patch version.
+push a new patch version. If the job reports more than one draft for the tag,
+delete the extra drafts on GitHub and re-run it.
 
 Pull requests that change the release setup build the same installers as
 workflow artifacts without creating a release. Builds are not code-signed yet.
