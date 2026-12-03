@@ -108,6 +108,7 @@ jobs:
         run: |
           mkdir dist
           # One AppImage, deb, rpm, msi and setup.exe, and one dmg per macOS architecture.
+          # Keep in sync with the build matrix above and the release notes below.
           expected="AppImage:1 deb:1 rpm:1 dmg:2 msi:1 exe:1"
           for pair in $expected; do
             ext=${pair%%:*}; want=${pair##*:}
@@ -133,6 +134,7 @@ jobs:
           path: dist/
           if-no-files-found: error
           overwrite: true
+          # Long enough to re-run a failed "release" job (see CONTRIBUTING.md).
           retention-days: 7
 
   # Tags only: the one job with write access. It runs no project code: no checkout,

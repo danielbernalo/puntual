@@ -243,8 +243,14 @@ and published by a maintainer:
    draft on GitHub.
 
 Only repository admins can create, move or delete `v*` tags (a tag ruleset
-enforces it), so a release always starts from an admin's tag. If a tag run fails,
-use "Re-run failed jobs" rather than "Re-run all jobs".
+enforces it), so a release always starts from an admin's tag.
+
+If only the "Draft release" job of a tag run fails (for example a GitHub API
+outage), use "Re-run failed jobs" within 7 days: it reuses the installers built
+by that run, which are kept for 7 days. "Re-run all jobs" rebuilds every
+platform, so the uploaded files would no longer be the ones that were checked
+and checksummed earlier; after 7 days, delete the draft and push a new patch
+version instead.
 
 Pull requests that change the release setup build the same installers as
 workflow artifacts without creating a release. Builds are not code-signed yet.
