@@ -66,9 +66,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          PUBLISHED_MESSAGE: was already published before this run; nothing was built. Bump the version and tag again.
         run: &check-not-published |
           if gh api "repos/$GH_REPO/releases/tags/$TAG" --silent 2> error.txt; then
-            echo "::error::Release $TAG is already published; nothing was uploaded. Bump the version and tag again."
+            echo "::error::Release $TAG $PUBLISHED_MESSAGE"
             exit 1
           fi
           if ! grep -q "HTTP 404" error.txt; then
@@ -192,6 +193,8 @@ jobs:
       # A 404 can also mean the draft was deleted; the upload then fails on its own.
       # With immutable releases enabled, GitHub also refuses uploads to a published release.
       - name: Check that the draft is still unpublished
+        env:
+          PUBLISHED_MESSAGE: was published while this run was building or uploading; some files may be missing. Bump the version and tag again.
         run: *check-not-published
       - name: Upload the installers and SHA256SUMS
         run: gh release upload "$TAG" dist/* --clobber

@@ -9,7 +9,7 @@
 
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
  */
 export const EXPECTED = { AppImage: 1, deb: 1, rpm: 1, dmg: 2, msi: 1, exe: 1 };
 
-/** Sorts by file name; SHA256SUMS and the upload list share this order. */
+/** Sorts by file name; the plan and the SHA256SUMS lines share this order. */
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 /**
@@ -87,7 +87,8 @@ if (isMain) {
   }
   mkdirSync(dist, { recursive: true });
   const entries = plan.files.map(({ from, name }) => {
-    const target = join(dist, name);
+    // `name` is already a bare file name; basename() keeps every write inside dist.
+    const target = join(dist, basename(name));
     copyFileSync(join(artifacts, from), target);
     return { name, sha256: createHash("sha256").update(readFileSync(target)).digest("hex") };
   });
