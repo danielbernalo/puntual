@@ -31,6 +31,10 @@ function setupList(overrides: Partial<PendingListProps> = {}) {
     messages: {},
     onSignNow: vi.fn(),
     onIgnore: vi.fn(),
+    canOpenWoffu: false,
+    openedIds: [],
+    onCorrectInWoffu: vi.fn(),
+    onCorrected: vi.fn(),
     ...overrides,
   };
   render(<PendingList {...props} />);

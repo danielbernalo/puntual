@@ -1,4 +1,4 @@
-import { formatTime } from "@/app/format";
+import { formatShortDate, formatTime } from "@/app/format";
 import { SIGN_KIND_LABEL, errorKindMessage } from "@/app/messages";
 import type { PendingDecision, ResolveOutcome } from "@/lib/ipc";
 
@@ -55,4 +55,35 @@ export function resolveOutcomeMessage(outcome: ResolveOutcome): string | null {
     case "failed":
       return errorKindMessage(outcome.error);
   }
+}
+
+/** One company host under woffu.com, e.g. "acme.woffu.com" (no port, path or nesting). */
+const WOFFU_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.woffu\.com$/;
+
+/**
+ * URL of the company's Woffu web app, or null when `host` is not a single
+ * `*.woffu.com` host. Only this URL is ever opened from Pendientes.
+ */
+export function woffuUrl(host: string | null): string | null {
+  if (!host) return null;
+  const normalized = host.toLowerCase();
+  return WOFFU_HOST.test(normalized) ? `https://${normalized}/` : null;
+}
+
+/**
+ * What to do in Woffu to fix the sign by hand. Woffu's API cannot create a
+ * sign at a past time, so Puntual guides the user instead of writing it.
+ */
+export function correctionSteps(decision: PendingDecision): string {
+  const kind = lower(SIGN_KIND_LABEL[decision.sign.kind]);
+  return (
+    `En Woffu, abre Presencia, elige el ${formatShortDate(decision.sign.date)}, pulsa Modificar ` +
+    `y añade la ${kind} de las ${formatTime(decision.sign.theoretical)}. ` +
+    "Si tu empresa lo pide, quedará pendiente de validar."
+  );
+}
+
+/** Label of the button that opens Woffu for a decision. */
+export function correctInWoffuLabel(decision: PendingDecision): string {
+  return decision.reason === "unconfirmed" ? "Revisar en Woffu" : "Corregir en Woffu";
 }
