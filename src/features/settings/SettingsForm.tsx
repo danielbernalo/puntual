@@ -1,3 +1,11 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -175,32 +183,30 @@ export function SettingsForm(props: SettingsFormProps) {
         </p>
       )}
 
-      {confirmation && (
-        <div
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="confirm-title"
-          aria-describedby="confirm-description"
-          className="flex flex-col gap-2 rounded-lg border border-warn/40 bg-warn/10 p-3"
-        >
-          <p id="confirm-title" className="text-sm font-semibold">
+      <AlertDialog open={confirmation !== null} onOpenChange={(open) => !open && !busy && props.onCancel()}>
+        <AlertDialogContent>
+          <AlertDialogTitle>
             {confirmation === "logout" ? "¿Cerrar sesión?" : "¿Desactivar el modo prueba?"}
-          </p>
-          <p id="confirm-description" className="text-sm">
+          </AlertDialogTitle>
+          <AlertDialogDescription>
             {confirmation === "logout"
               ? "Puntual dejará de fichar hasta que vuelvas a iniciar sesión en Woffu."
               : "A partir de ahora Puntual enviará fichajes reales a Woffu."}
-          </p>
-          <div className="flex gap-2">
-            <Button size="sm" variant="destructive" disabled={busy} onClick={props.onConfirm}>
-              {confirmation === "logout" ? "Cerrar sesión" : "Desactivar modo prueba"}
-            </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={props.onCancel}>
-              Cancelar
-            </Button>
+          </AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button size="sm" variant="outline" disabled={busy}>
+                Cancelar
+              </Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Button size="sm" variant="destructive" disabled={busy} onClick={props.onConfirm}>
+                {confirmation === "logout" ? "Cerrar sesión" : "Desactivar modo prueba"}
+              </Button>
+            </AlertDialogAction>
           </div>
-        </div>
-      )}
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }
