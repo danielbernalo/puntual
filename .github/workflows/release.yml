@@ -1,0 +1,154 @@
+name: Release
+
+# Builds installers for Linux, macOS and Windows.
+#
+# - Pushing a tag "v<version>" builds every platform and uploads the bundles to a
+#   DRAFT GitHub release. A maintainer reviews the draft and publishes it by hand.
+# - Pull requests that touch the release setup, and manual runs, build the same
+#   bundles as workflow artifacts and never create a release.
+#
+# Builds are not code-signed yet (see the README for how to open them).
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/actions/setup-build/**
+      - scripts/check-version.mjs
+      - src-tauri/tauri.conf.json
+      - src-tauri/Cargo.toml
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Version check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Check that the versions (and the tag) agree
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: node scripts/check-version.mjs "$TAG"
+
+  # Pull requests and manual runs: build and keep the bundles as workflow artifacts.
+  bundle:
+    name: Bundle (${{ matrix.name }})
+    if: github.ref_type != 'tag'
+    needs: version
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            platform: ubuntu-22.04
+            targets: ""
+            args: ""
+          - name: macos-arm64
+            platform: macos-latest
+            targets: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macos-x64
+            platform: macos-latest
+            targets: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - name: windows
+            platform: windows-latest
+            targets: ""
+            args: ""
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+        with:
+          rust-targets: ${{ matrix.targets }}
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
+        with:
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
+          workflowArtifactNamePattern: puntual-[platform]-[arch]-[bundle]
+          uploadUpdaterJson: false
+
+  # Tags: create one draft release first, so parallel builds never race to create it.
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release-id: ${{ steps.create.outputs.release-id }}
+    steps:
+      - name: Create the draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes="Installers for Linux (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). These builds are not code-signed yet: see \"Install\" in the README for how to open them. Changes are listed in CHANGELOG.md."
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$TAG" -f name="Puntual $TAG" -f body="$notes" \
+            -F draft=true -F prerelease=false --jq .id)
+          echo "release-id=$id" >> "$GITHUB_OUTPUT"
+
+  # Tags: build and upload the bundles to that draft release.
+  publish:
+    name: Publish (${{ matrix.name }})
+    if: github.ref_type == 'tag'
+    needs: draft
+    runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            platform: ubuntu-22.04
+            targets: ""
+            args: ""
+          - name: macos-arm64
+            platform: macos-latest
+            targets: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macos-x64
+            platform: macos-latest
+            targets: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - name: windows
+            platform: windows-latest
+            targets: ""
+            args: ""
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+        with:
+          rust-targets: ${{ matrix.targets }}
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          releaseId: ${{ needs.draft.outputs.release-id }}
+          tagName: ${{ github.ref_name }}
+          releaseDraft: true
+          args: ${{ matrix.args }}
+          uploadUpdaterJson: false

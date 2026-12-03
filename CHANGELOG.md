@@ -82,6 +82,11 @@ everything below is on `main`.
 - Diagnóstico: a checklist of session, calendar, schedule, next sign, dry run,
   start with the system and notification permission, with a fix for each
   problem.
+- Release workflow: pushing a `v<version>` tag builds installers for Linux
+  (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and
+  setup.exe) and uploads them to a draft GitHub release. The build fails when
+  the tag and the app version disagree. The installers are not code-signed
+  yet; the README explains how to open them.
 
 ### Fixed
 
