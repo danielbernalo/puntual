@@ -241,12 +241,19 @@ and published by a maintainer:
    there and writes `SHA256SUMS`. A last job, which runs no project code,
    creates or reuses the **draft** release, attests the build provenance of
    every file and uploads them.
-5. Download and try at least one installer, check it with
+5. Wait until the whole workflow run has finished: the draft appears before its
+   files are uploaded, and a published release can no longer get files.
+6. Download and try at least one installer, check it with
    `gh attestation verify <file> --repo danielbernalo/puntual`, then publish the
    draft on GitHub.
 
 Only repository admins can create, move or delete `v*` tags (a tag ruleset
 enforces it), so a release always starts from an admin's tag.
+
+Releases are immutable once published (a repository setting): their files and
+tag can no longer change, and the tag name cannot be used again even if the
+release is deleted. Check the draft before publishing; to fix a published
+release, bump the version and tag again.
 
 If a build or the "Release assets" job of a tag run fails, use "Re-run failed
 jobs" (or "Re-run all jobs"): nothing has been uploaded to the release yet.

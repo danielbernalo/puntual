@@ -1,28 +1,16 @@
 #!/usr/bin/env node
-// Collects the installers built by the release workflow, checks that none is
-// missing or duplicated, and writes SHA256SUMS next to them.
-//
 // Usage: node scripts/collect-release-assets.mjs <artifacts-dir> <dist-dir>
-// <artifacts-dir> is where actions/download-artifact put the build artifacts
-// (one folder per artifact). Nothing is written to <dist-dir> unless the whole
-// set is complete.
 
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * Installers per file extension: one AppImage, deb, rpm, msi and setup.exe, and
- * one dmg per macOS architecture. Keep in sync with the build matrix and the
- * release notes in .github/workflows/release.yml.
- */
+/** One per bundle and one dmg per macOS arch; keep in sync with release.yml (matrix and notes). */
 export const EXPECTED = { AppImage: 1, deb: 1, rpm: 1, dmg: 2, msi: 1, exe: 1 };
 
-/**
- * Decides which artifact files are installers. `paths` are relative to the
- * artifacts directory, with "/" separators. Returns the files sorted by name.
- */
+const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
 export function planAssets(paths, expected = EXPECTED) {
   const errors = [];
   const files = [];
@@ -41,14 +29,13 @@ export function planAssets(paths, expected = EXPECTED) {
     if (seen.has(name)) errors.push(`Two installers are named ${name}`);
     seen.add(name);
   }
-  files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  files.sort(byName);
   return { ok: errors.length === 0, errors, files };
 }
 
-/** SHA256SUMS content in the format `sha256sum -c` reads, sorted by name. */
 export function sha256sums(entries) {
   return [...entries]
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .sort(byName)
     .map(({ name, sha256 }) => `${sha256}  ${name}\n`)
     .join("");
 }
@@ -61,9 +48,9 @@ function listFiles(root, dir = root) {
   });
 }
 
-// Node resolves symlinks for the main module but not in process.argv[1], so
-// compare real paths; otherwise a symlinked checkout would skip the run.
+// Real paths so a symlinked checkout still runs; a non-file URL is only an import.
 const isMain =
+  import.meta.url.startsWith("file:") &&
   Boolean(process.argv[1]) &&
   realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
 if (isMain) {
@@ -74,7 +61,6 @@ if (isMain) {
   }
   const plan = planAssets(listFiles(artifacts));
   if (!plan.ok) {
-    // GitHub Actions turns "::error::" lines on stdout into annotations.
     for (const error of plan.errors) console.log(`::error::${error}`);
     process.exit(1);
   }
