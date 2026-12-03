@@ -31,7 +31,9 @@ pub fn run() {
             desktop::commands::sign_now,
             desktop::commands::set_paused_today,
             desktop::commands::get_settings,
-            desktop::commands::update_settings
+            desktop::commands::update_settings,
+            desktop::calendar::calendar_month,
+            desktop::calendar::day_detail
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

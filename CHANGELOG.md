@@ -63,6 +63,25 @@ everything below is on `main`.
   readable only by you on Linux and macOS. A file with unreadable content is
   set aside as `.bak` and Puntual starts fresh. Entries older than two weeks are
   removed.
+- App window with tabs for Hoy, Calendario, Pendientes and Diagnóstico, plus
+  Ajustes behind the gear icon. The interface is in Spanish and follows the
+  system light or dark theme.
+- Sign-in screen: without a session, Puntual explains what it does and opens the
+  Woffu login, with a message for each login failure.
+- Hoy: the state of the day, a dry-run badge, workday progress, and each planned
+  sign with its theoretical time, planned time and status. It also shows
+  warnings for pending decisions and buttons to sign now and to pause or resume
+  today.
+- Pendientes: one card per pending decision, with sign now and ignore.
+- Calendario: a month view of working days, holidays, vacations, absences and
+  weekends from Woffu. Selecting a day shows its schedule and the signs
+  registered for it. Woffu is only read.
+- Ajustes: sign out, dry run (turning it off asks for confirmation because real
+  signs will be sent), start with the system, sign breaks, the variation window
+  for entry and exit, and the catch-up margin.
+- Diagnóstico: a checklist of session, calendar, schedule, next sign, dry run,
+  start with the system and notification permission, with a fix for each
+  problem.
 
 ### Fixed
 
