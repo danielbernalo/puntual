@@ -2,10 +2,11 @@
 
 Every release of Puntual, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org). No version has been released yet;
-everything below is on `main`.
+[Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-03
 
 ### Added
 
@@ -164,4 +165,5 @@ everything below is on `main`.
 - The app window can no longer open URLs. "Corregir en Woffu" asks the Rust
   side, which opens only the company Woffu address of the stored session.
 
-[Unreleased]: https://github.com/danielbernalo/puntual/commits/main
+[Unreleased]: https://github.com/danielbernalo/puntual/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/danielbernalo/puntual/releases/tag/v0.1.0
