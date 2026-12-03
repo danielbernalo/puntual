@@ -14,6 +14,8 @@ pub const LOOKBACK_DAYS: i64 = 10;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissedSign {
     pub date: NaiveDate,
+    /// Position of the sign in the day's plan.
+    pub index: usize,
     pub sign: PlannedSign,
 }
 
@@ -45,6 +47,7 @@ pub async fn detect_missed<P: TimeTrackingProvider>(
                 .into_iter()
                 .map(|index| MissedSign {
                     date,
+                    index,
                     sign: plan[index],
                 }),
         );
@@ -104,6 +107,15 @@ mod tests {
                 (d(2), SignKind::In, "08:00".into())
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn reports_the_plan_index_of_each_missed_sign() {
+        let now = d(2).and_hms_opt(16, 0, 0).unwrap();
+        let provider = FakeProvider::new(vec![working(1), working(2)], now).with_signs(d(1), 3);
+        let missed = detect_missed(&provider, now, &settings()).await.unwrap();
+        let indexes: Vec<_> = missed.iter().map(|m| (m.date, m.index)).collect();
+        assert_eq!(indexes, vec![(d(1), 3), (d(2), 0), (d(2), 1), (d(2), 2)]);
     }
 
     #[tokio::test]

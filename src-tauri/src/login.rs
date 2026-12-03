@@ -11,8 +11,10 @@
 //! - `logout`: clears the stored session and, best effort, Woffu cookies.
 //!
 //! Events emitted to the app:
-//! - `session-changed` (no payload): after a login is saved or after logout.
-//! - `login-failed` (string payload): the session could not be saved.
+//! - `session-changed` (no payload): after a login is saved or after logout. The
+//!   background scheduler listens to it and runs a cycle right away.
+//! - `login-failed` ([`LoginFailure`] payload, e.g. `{"reason":"timeout"}`): the
+//!   login timed out or the session could not be saved.
 //!
 //! Security: the login window loads remote content, so it must never get IPC
 //! access. `capabilities/default.json` only targets the `main` window; do not add a
@@ -29,7 +31,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindo
 
 use crate::adapters::keychain::KeychainCredentialStore;
 use crate::adapters::woffu::token::WoffuToken;
-use crate::ports::{CredentialStore, StoredSession};
+use crate::ports::{CredentialError, CredentialStore, StoredSession};
 
 pub const LOGIN_WINDOW: &str = "woffu-login";
 pub const SESSION_CHANGED_EVENT: &str = "session-changed";
@@ -85,6 +87,33 @@ pub fn login_completion(
     })
 }
 
+/// Why a login did not end with a saved session. Carries no details, so the
+/// event never quotes the token or a keychain message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "reason")]
+pub enum LoginFailure {
+    /// The window stayed open for [`LOGIN_TIMEOUT`] without a finished login.
+    Timeout,
+    /// The session could not be saved in the keychain.
+    KeychainUnavailable,
+}
+
+impl LoginFailure {
+    pub fn from_save_error(_error: &CredentialError) -> Self {
+        Self::KeychainUnavailable
+    }
+}
+
+/// Why the stored session could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionError {
+    /// The keychain could not be reached (locked, denied or missing).
+    KeychainUnavailable,
+    /// The keychain holds something that is not a Puntual session.
+    StoredSessionInvalid,
+}
+
 /// What the UI may know about the stored session. Never includes the token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,6 +124,10 @@ pub struct SessionStatus {
     /// RFC 3339.
     pub expires_at: Option<String>,
     pub expired: bool,
+    /// Set when the keychain could not be read: the user may still be signed
+    /// in, so the UI must not offer a fresh login as if they were not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<SessionError>,
 }
 
 impl SessionStatus {
@@ -103,13 +136,7 @@ impl SessionStatus {
     pub fn of(session: Option<&StoredSession>, now: DateTime<Utc>) -> Self {
         let parsed = session.and_then(|s| Some((s, WoffuToken::parse(&s.token).ok()?)));
         let Some((session, token)) = parsed else {
-            return Self {
-                logged_in: false,
-                host: None,
-                user_id: None,
-                expires_at: None,
-                expired: false,
-            };
+            return Self::logged_out(None);
         };
         Self {
             logged_in: true,
@@ -117,6 +144,34 @@ impl SessionStatus {
             user_id: Some(token.user_id().to_string()),
             expires_at: token.expires_at().map(|exp| exp.to_rfc3339()),
             expired: token.is_expired(now, chrono::Duration::zero()),
+            error: None,
+        }
+    }
+
+    /// Status from a keychain read; a failed read is reported, not hidden.
+    pub fn from_load(
+        loaded: Result<Option<StoredSession>, CredentialError>,
+        now: DateTime<Utc>,
+    ) -> Self {
+        match loaded {
+            Ok(session) => Self::of(session.as_ref(), now),
+            Err(CredentialError::Unavailable(_)) => {
+                Self::logged_out(Some(SessionError::KeychainUnavailable))
+            }
+            Err(CredentialError::Malformed) => {
+                Self::logged_out(Some(SessionError::StoredSessionInvalid))
+            }
+        }
+    }
+
+    fn logged_out(error: Option<SessionError>) -> Self {
+        Self {
+            logged_in: false,
+            host: None,
+            user_id: None,
+            expires_at: None,
+            expired: false,
+            error,
         }
     }
 }
@@ -144,59 +199,117 @@ pub async fn open_woffu_login(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// What one look at the login window found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginPoll<T> {
+    Pending,
+    /// The user closed the window.
+    Closed,
+    Done(T),
+}
+
+/// How watching the login window ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginWatch<T> {
+    Closed,
+    Done(T),
+    /// Nothing finished within the timeout.
+    TimedOut,
+}
+
+impl<T> LoginWatch<T> {
+    /// The `login-failed` payload this end calls for, if any.
+    pub fn failure(&self) -> Option<LoginFailure> {
+        match self {
+            Self::TimedOut => Some(LoginFailure::Timeout),
+            Self::Closed | Self::Done(_) => None,
+        }
+    }
+}
+
+/// Calls `poll` every `interval` until it reports the window closed or the
+/// login done, or until `timeout` has passed.
+pub async fn watch_until<T>(
+    timeout: Duration,
+    interval: Duration,
+    mut poll: impl FnMut() -> LoginPoll<T>,
+) -> LoginWatch<T> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    while tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(interval).await;
+        match poll() {
+            LoginPoll::Pending => {}
+            LoginPoll::Closed => return LoginWatch::Closed,
+            LoginPoll::Done(found) => return LoginWatch::Done(found),
+        }
+    }
+    LoginWatch::TimedOut
+}
+
 /// Polls the login window until the session cookie shows up (then saves it and
 /// closes the window), the user closes the window, or the timeout passes (then
-/// closes the window, as nothing would pick up a later login). Cookies are read
-/// only here: on Windows `cookies()` deadlocks when called from a synchronous
-/// command or the main thread.
+/// reports it and closes the window, as nothing would pick up a later login).
+/// Cookies are read only here: on Windows `cookies()` deadlocks when called
+/// from a synchronous command or the main thread.
 async fn watch_login(app: AppHandle, window: WebviewWindow, closed: Arc<AtomicBool>) {
-    let deadline = tokio::time::Instant::now() + LOGIN_TIMEOUT;
-    while tokio::time::Instant::now() < deadline {
-        tokio::time::sleep(POLL_INTERVAL).await;
+    let watched = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || {
         if closed.load(Ordering::Relaxed) {
-            return;
+            return LoginPoll::Closed;
         }
         let (Ok(cookies), Ok(url)) = (window.cookies(), window.url()) else {
-            continue;
+            return LoginPoll::Pending;
         };
         let views: Vec<CookieView<'_>> = cookies
             .iter()
             .map(|c| (c.name(), c.value(), c.domain().unwrap_or_default()))
             .collect();
-        let Some(session) = login_completion(&views, url.as_str(), Utc::now()) else {
-            continue;
-        };
-
-        let saved =
-            tauri::async_runtime::spawn_blocking(move || KeychainCredentialStore.save(&session))
-                .await;
-        match saved {
-            Ok(Ok(())) => {
-                let _ = app.emit(SESSION_CHANGED_EVENT, ());
-            }
-            Ok(Err(error)) => {
-                let _ = app.emit(LOGIN_FAILED_EVENT, error.to_string());
-            }
-            Err(_) => {
-                let _ = app.emit(LOGIN_FAILED_EVENT, "the keychain task failed");
-            }
-        }
-        let _ = window.close();
-        return;
+        login_completion(&views, url.as_str(), Utc::now())
+            .map_or(LoginPoll::Pending, LoginPoll::Done)
+    })
+    .await;
+    if let Some(failure) = watched.failure() {
+        let _ = app.emit(LOGIN_FAILED_EVENT, failure);
     }
-    let _ = window.close();
+    match watched {
+        LoginWatch::Closed => {}
+        LoginWatch::TimedOut => {
+            let _ = window.close();
+        }
+        LoginWatch::Done(session) => {
+            let saved = tauri::async_runtime::spawn_blocking(move || {
+                KeychainCredentialStore.save(&session)
+            })
+            .await;
+            match saved {
+                Ok(Ok(())) => {
+                    let _ = app.emit(SESSION_CHANGED_EVENT, ());
+                }
+                Ok(Err(error)) => {
+                    eprintln!("puntual: could not save the Woffu session: {error}");
+                    let _ = app.emit(LOGIN_FAILED_EVENT, LoginFailure::from_save_error(&error));
+                }
+                Err(_) => {
+                    eprintln!("puntual: the keychain task failed while saving the session");
+                    let _ = app.emit(LOGIN_FAILED_EVENT, LoginFailure::KeychainUnavailable);
+                }
+            }
+            let _ = window.close();
+        }
+    }
 }
 
 /// Async so the keychain read (which may wait on an unlock prompt) never blocks
 /// the UI thread.
 #[tauri::command]
 pub async fn session_status() -> SessionStatus {
-    let session = tauri::async_runtime::spawn_blocking(|| KeychainCredentialStore.load())
+    let loaded = tauri::async_runtime::spawn_blocking(|| KeychainCredentialStore.load())
         .await
-        .ok()
-        .and_then(Result::ok)
-        .flatten();
-    SessionStatus::of(session.as_ref(), Utc::now())
+        .unwrap_or_else(|_| {
+            Err(CredentialError::Unavailable(
+                "the keychain task failed".to_string(),
+            ))
+        });
+    SessionStatus::from_load(loaded, Utc::now())
 }
 
 /// Clears the stored session, then deletes Woffu cookies so the next login does
@@ -401,6 +514,7 @@ mod tests {
                 user_id: Some("1000001".into()),
                 expires_at: Some("2030-03-17T17:46:40+00:00".into()),
                 expired: false,
+                error: None,
             }
         );
         let serialized = serde_json::to_value(&status).unwrap();
@@ -415,6 +529,100 @@ mod tests {
             })
         );
         assert!(!serialized.to_string().contains(&token));
+    }
+
+    #[test]
+    fn session_status_reports_keychain_errors_instead_of_signed_out() {
+        let unavailable =
+            SessionStatus::from_load(Err(CredentialError::Unavailable("locked".into())), at(EXP));
+        assert!(!unavailable.logged_in);
+        assert_eq!(unavailable.error, Some(SessionError::KeychainUnavailable));
+        assert_eq!(
+            serde_json::to_value(&unavailable).unwrap(),
+            json!({
+                "loggedIn": false,
+                "host": null,
+                "userId": null,
+                "expiresAt": null,
+                "expired": false,
+                "error": "keychainUnavailable",
+            })
+        );
+
+        let malformed = SessionStatus::from_load(Err(CredentialError::Malformed), at(EXP));
+        assert!(!malformed.logged_in);
+        assert_eq!(malformed.error, Some(SessionError::StoredSessionInvalid));
+    }
+
+    #[test]
+    fn session_status_from_a_successful_load_has_no_error() {
+        let session = StoredSession {
+            host: "acme.woffu.com".into(),
+            token: jwt(EXP),
+        };
+        let loaded = SessionStatus::from_load(Ok(Some(session.clone())), at(EXP - 60));
+        assert_eq!(loaded, SessionStatus::of(Some(&session), at(EXP - 60)));
+        assert_eq!(loaded.error, None);
+        assert!(loaded.logged_in);
+
+        let none = SessionStatus::from_load(Ok(None), at(EXP));
+        assert!(!none.logged_in);
+        assert_eq!(none.error, None);
+        let serialized = serde_json::to_value(&none).unwrap();
+        assert!(serialized.get("error").is_none(), "{serialized}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_not_finished_in_time_times_out_and_reports_it() {
+        let start = tokio::time::Instant::now();
+        let mut polls = 0;
+        let watched = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || {
+            polls += 1;
+            LoginPoll::<()>::Pending
+        })
+        .await;
+        assert_eq!(watched, LoginWatch::TimedOut);
+        assert_eq!(watched.failure(), Some(LoginFailure::Timeout));
+        assert_eq!(start.elapsed(), LOGIN_TIMEOUT);
+        assert_eq!(polls, 15 * 60);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_finished_or_closed_login_stops_watching_without_a_failure() {
+        let mut polls = 0;
+        let watched = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || {
+            polls += 1;
+            if polls < 3 {
+                LoginPoll::Pending
+            } else {
+                LoginPoll::Done("session")
+            }
+        })
+        .await;
+        assert_eq!(watched, LoginWatch::Done("session"));
+        assert_eq!(watched.failure(), None);
+
+        let closed = watch_until(LOGIN_TIMEOUT, POLL_INTERVAL, || LoginPoll::<()>::Closed).await;
+        assert_eq!(closed, LoginWatch::Closed);
+        assert_eq!(closed.failure(), None);
+    }
+
+    #[test]
+    fn login_failures_carry_a_reason_and_never_details() {
+        assert_eq!(
+            serde_json::to_value(LoginFailure::Timeout).unwrap(),
+            json!({"reason": "timeout"})
+        );
+        let secret = jwt(EXP);
+        let failure = LoginFailure::from_save_error(&CredentialError::Unavailable(secret.clone()));
+        assert_eq!(failure, LoginFailure::KeychainUnavailable);
+        let serialized = serde_json::to_value(failure).unwrap();
+        assert_eq!(serialized, json!({"reason": "keychainUnavailable"}));
+        assert!(!serialized.to_string().contains(&secret));
+        assert_eq!(
+            LoginFailure::from_save_error(&CredentialError::Malformed),
+            LoginFailure::KeychainUnavailable
+        );
     }
 
     #[test]
@@ -433,6 +641,7 @@ mod tests {
             user_id: None,
             expires_at: None,
             expired: false,
+            error: None,
         };
         assert_eq!(SessionStatus::of(None, at(EXP)), logged_out);
         let broken = StoredSession {

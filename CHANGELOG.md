@@ -33,5 +33,70 @@ everything below is on `main`.
   and password, Microsoft sign-in and multi-factor authentication all work, and
   the resulting session is stored in the operating system keychain and removed
   on logout.
+- Scheduler core: each cycle signs today's next sign when it is due. Every
+  sign is written down as unconfirmed before it is sent, so a sign that could
+  not be confirmed (or an interrupted one) is never sent again on its own: it
+  becomes a decision for you. Manual and scheduled signs never run at the same
+  time.
+- Dry run, on by default: Puntual plans and notifies "Puntual ficharía ahora"
+  once per planned sign and never sends a sign.
+- Pending decisions for signs skipped while the computer was off or asleep,
+  for unconfirmed signs, and for missing signs of today and the previous
+  working day. Each is notified once, survives restarts, and can be signed now
+  (today's signs only, in order) or ignored. Registering a missed sign at its
+  planned time instead is not available yet.
+- An expired Woffu session is notified once until Puntual reads Woffu
+  successfully again; network errors are reported without notifications.
+- Pause automatic signing for today only.
+- System tray: the icon shows the next sign (or why there is none: no session,
+  paused, non-working day, connection problem), dry run and pending decisions,
+  and its menu lets you sign now, pause or resume today, open Puntual or quit.
+  Closing the window keeps Puntual running in the tray, and launching it again
+  brings the open window to the front instead of starting a second copy.
+- Puntual starts when you log in to your computer (on by default).
+- Background scheduler: Puntual checks once a minute, on the minute, and right
+  away after the computer wakes up or after you sign in or out. Missed signs are
+  checked at startup, every hour and after waking up. Notifications are shown
+  as desktop notifications. Settings and decisions are kept in `state.json` in
+  Puntual's data directory.
+- Settings and decisions are saved in a local file, written atomically and
+  readable only by you on Linux and macOS. A file with unreadable content is
+  set aside as `.bak` and Puntual starts fresh. Entries older than two weeks are
+  removed.
+
+### Fixed
+
+- A sign request that times out or fails in transit is no longer treated as
+  failed: Puntual reads the signs back, reports the sign as registered when it
+  shows up, and otherwise marks it as unconfirmed. It is never sent again
+  automatically.
+- "Sign now" always tells you when the sign could not be confirmed or the
+  session has expired, even when Puntual had already told you about that sign
+  or that session. Outside today's plan (for example on a non-working day) an
+  unconfirmed sign now also becomes a pending decision.
+- A Woffu login that is not finished within 15 minutes now reports a timeout
+  instead of closing the window silently, and a keychain that cannot be read is
+  reported as such instead of looking like you are signed out.
+- A settings file that exists but cannot be read (for example while another
+  program holds it open) is no longer replaced by a fresh one. Puntual runs on
+  safe defaults (dry run) without saving anything until the next start, and
+  leaves the start-at-login setting as it was. A file that is not valid text is
+  now set aside as `.bak` like any other unreadable content.
+- A sign is no longer sent when Puntual cannot save that it is about to send
+  it (for example with a full disk): without that record a restart could send
+  the same sign twice. Puntual tells you once and signs again as soon as it can
+  save.
+- When Woffu refuses a sign but still answers reads (for example when your
+  company only allows signing from certain networks or devices), Puntual no
+  longer reports an expired session and tries again every minute. The sign
+  becomes a decision for you, notified once, and is not sent again on its own.
+- A scheduled sign no longer goes out late when Puntual had to wait first
+  (for a keychain prompt, or for another sign in progress): the time is read
+  after the wait, so a sign whose catch-up window passed meanwhile becomes a
+  decision instead.
+- A keychain read that waits more than 30 seconds (for example on an unlock
+  prompt nobody answers) no longer stalls Puntual: it counts as unavailable,
+  no further prompts are opened while it waits, and you are notified once
+  that Puntual cannot sign until the keychain can be read.
 
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main

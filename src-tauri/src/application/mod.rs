@@ -1,5 +1,6 @@
 //! Use cases. They orchestrate the domain through ports and never touch I/O directly.
 
+pub mod engine;
 pub mod missed;
 pub mod sign_tick;
 

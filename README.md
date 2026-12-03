@@ -28,7 +28,13 @@ notifies you when today's or the previous working day's sign is missing.
 4. Signs at the planned time. Woffu signs are a toggle, so Puntual always reads the current
    state first, posts once, and verifies the sign was registered.
 5. If your computer was off or asleep at the planned time, Puntual **does not sign a past
-   time on its own**: it notifies you and lets you decide.
+   time on its own**: it notifies you and lets you decide. The same goes for a sign it sent
+   but could not confirm: it is never sent again automatically.
+6. Runs in the background from the system tray and starts when you log in. The tray shows
+   the next sign and lets you sign now, pause today or open Puntual; closing the window
+   keeps Puntual running in the tray.
+7. Starts in **dry run**: it notifies "Puntual ficharía ahora" at each planned sign and
+   sends nothing to Woffu until you turn dry run off.
 
 ## Architecture
 

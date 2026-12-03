@@ -1,6 +1,6 @@
 //! One scheduler tick: decide and, when due, perform today's next sign.
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 
 use super::PlanSettings;
 use crate::domain::day_status::DayStatus;
@@ -24,8 +24,60 @@ pub enum TickOutcome {
     SignNotRegistered {
         kind: SignKind,
     },
+    /// The POST or the read-back failed, so whether the sign was registered is
+    /// unknown. It is never POSTed again automatically.
+    SignUnconfirmed {
+        kind: SignKind,
+        planned: NaiveDateTime,
+        reason: ProviderError,
+    },
     /// Planned signs whose catch-up window passed: ask the user.
     NeedsDecision(Vec<PlannedSign>),
+}
+
+/// What a single sign POST led to, after reading the signs back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignCheck {
+    /// The new sign is visible.
+    Confirmed,
+    /// The provider accepted the POST but the sign never showed up.
+    NotVisible,
+    /// The POST or the read-back failed: the sign may or may not be registered.
+    Unknown(ProviderError),
+}
+
+impl SignCheck {
+    pub fn is_confirmed(&self) -> bool {
+        matches!(self, Self::Confirmed)
+    }
+}
+
+/// Today's plan as read from the provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DayView {
+    NonWorking(DayStatus),
+    Working {
+        plan: Vec<PlannedSign>,
+        /// Signs the provider already has for the day.
+        signs_done: usize,
+    },
+}
+
+/// Reads the calendar, schedule and signs of `date` and plans it.
+pub async fn read_day<P: TimeTrackingProvider>(
+    provider: &P,
+    date: NaiveDate,
+    settings: &PlanSettings,
+) -> Result<DayView, ProviderError> {
+    let calendar = provider.calendar(date, date).await?;
+    let status = DayStatus::classify(calendar.iter().find(|day| day.date == date));
+    if !status.is_working() {
+        return Ok(DayView::NonWorking(status));
+    }
+    let schedule = settings.effective_schedule(provider.schedule(date).await?);
+    let plan = plan_day(date, &schedule, settings.window, settings.seed);
+    let signs_done = provider.signs(date).await?.len();
+    Ok(DayView::Working { plan, signs_done })
 }
 
 pub async fn tick<P: TimeTrackingProvider>(
@@ -33,16 +85,10 @@ pub async fn tick<P: TimeTrackingProvider>(
     now: NaiveDateTime,
     settings: &PlanSettings,
 ) -> Result<TickOutcome, ProviderError> {
-    let today = now.date();
-    let calendar = provider.calendar(today, today).await?;
-    let status = DayStatus::classify(calendar.iter().find(|day| day.date == today));
-    if !status.is_working() {
-        return Ok(TickOutcome::NonWorking(status));
-    }
-
-    let schedule = settings.effective_schedule(provider.schedule(today).await?);
-    let plan = plan_day(today, &schedule, settings.window, settings.seed);
-    let signs_done = provider.signs(today).await?.len();
+    let (plan, signs_done) = match read_day(provider, now.date(), settings).await? {
+        DayView::NonWorking(status) => return Ok(TickOutcome::NonWorking(status)),
+        DayView::Working { plan, signs_done } => (plan, signs_done),
+    };
 
     Ok(
         match next_action(&plan, signs_done, now, settings.catch_up) {
@@ -56,10 +102,14 @@ pub async fn tick<P: TimeTrackingProvider>(
             }
             NextAction::SignNow { index } => {
                 let PlannedSign { kind, planned, .. } = plan[index];
-                if verified_sign(provider, now, settings, signs_done).await? {
-                    TickOutcome::Signed { kind, planned }
-                } else {
-                    TickOutcome::SignNotRegistered { kind }
+                match post_and_verify(provider, now, settings, signs_done).await? {
+                    SignCheck::Confirmed => TickOutcome::Signed { kind, planned },
+                    SignCheck::NotVisible => TickOutcome::SignNotRegistered { kind },
+                    SignCheck::Unknown(reason) => TickOutcome::SignUnconfirmed {
+                        kind,
+                        planned,
+                        reason,
+                    },
                 }
             }
         },
@@ -67,32 +117,47 @@ pub async fn tick<P: TimeTrackingProvider>(
 }
 
 /// Signs once and checks the sign was registered. Never retries the POST.
-/// Returns `true` when the new sign is visible.
+/// Returns `true` only when the new sign is visible.
 pub async fn sign_and_verify<P: TimeTrackingProvider>(
     provider: &P,
     now: NaiveDateTime,
     settings: &PlanSettings,
 ) -> Result<bool, ProviderError> {
     let before = provider.signs(now.date()).await?.len();
-    verified_sign(provider, now, settings, before).await
+    Ok(post_and_verify(provider, now, settings, before)
+        .await?
+        .is_confirmed())
 }
 
-async fn verified_sign<P: TimeTrackingProvider>(
+/// Posts one sign and reads the signs back. Never retries the POST. Only
+/// [`ProviderError::Unauthorized`] from the POST is returned as an error: any
+/// other failure leaves the outcome unknown, because a timed-out POST may still
+/// have been registered.
+pub async fn post_and_verify<P: TimeTrackingProvider>(
     provider: &P,
     now: NaiveDateTime,
     settings: &PlanSettings,
     signs_before: usize,
-) -> Result<bool, ProviderError> {
-    provider.sign().await?;
-    for attempt in 0..settings.verify_attempts {
+) -> Result<SignCheck, ProviderError> {
+    let posted = provider.sign().await;
+    if posted == Err(ProviderError::Unauthorized) {
+        return Err(ProviderError::Unauthorized);
+    }
+    let mut read_error = None;
+    for attempt in 0..settings.verify_attempts.max(1) {
         if attempt > 0 {
             tokio::time::sleep(settings.verify_delay).await;
         }
-        if provider.signs(now.date()).await?.len() > signs_before {
-            return Ok(true);
+        match provider.signs(now.date()).await {
+            Ok(signs) if signs.len() > signs_before => return Ok(SignCheck::Confirmed),
+            Ok(_) => read_error = None,
+            Err(error) => read_error = Some(error),
         }
     }
-    Ok(false)
+    Ok(match (posted, read_error) {
+        (Err(error), _) | (Ok(()), Some(error)) => SignCheck::Unknown(error),
+        (Ok(()), None) => SignCheck::NotVisible,
+    })
 }
 
 #[cfg(test)]
@@ -249,6 +314,116 @@ mod tests {
         assert_eq!(
             tick(&done, at(17, 30), &defaults).await.unwrap(),
             TickOutcome::Complete
+        );
+    }
+
+    fn network() -> ProviderError {
+        ProviderError::Network("/api/svc/signs/signs: timed out".into())
+    }
+
+    #[tokio::test]
+    async fn post_timeout_with_registered_sign_is_signed() {
+        let mut provider = working_today(at(8, 0));
+        provider.sign_error = Some(network());
+        let outcome = tick(&provider, at(8, 0), &settings()).await.unwrap();
+        assert_eq!(
+            outcome,
+            TickOutcome::Signed {
+                kind: SignKind::In,
+                planned: at(8, 0)
+            }
+        );
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(provider.signs.lock().unwrap()[&today()].len(), 1);
+    }
+
+    #[tokio::test]
+    async fn post_timeout_without_visible_sign_is_unconfirmed_and_never_reposted() {
+        let mut provider = working_today(at(8, 0));
+        provider.sign_error = Some(network());
+        provider.drop_signs = true;
+        let outcome = tick(&provider, at(8, 0), &settings()).await.unwrap();
+        assert_eq!(
+            outcome,
+            TickOutcome::SignUnconfirmed {
+                kind: SignKind::In,
+                planned: at(8, 0),
+                reason: network(),
+            }
+        );
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn unexpected_post_response_is_unconfirmed() {
+        let mut provider = working_today(at(8, 0));
+        provider.sign_error = Some(ProviderError::Unexpected("HTTP 502".into()));
+        provider.drop_signs = true;
+        let outcome = tick(&provider, at(8, 0), &settings()).await.unwrap();
+        assert!(
+            matches!(
+                outcome,
+                TickOutcome::SignUnconfirmed {
+                    kind: SignKind::In,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn unauthorized_post_still_propagates() {
+        let mut provider = working_today(at(8, 0));
+        provider.sign_error = Some(ProviderError::Unauthorized);
+        provider.drop_signs = true;
+        assert_eq!(
+            tick(&provider, at(8, 0), &settings()).await,
+            Err(ProviderError::Unauthorized)
+        );
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn failed_read_back_after_post_is_unconfirmed_not_an_error() {
+        let mut provider = working_today(at(8, 0));
+        provider.reads_fail_after_sign = Some(network());
+        let outcome = tick(&provider, at(8, 0), &settings()).await.unwrap();
+        assert_eq!(
+            outcome,
+            TickOutcome::SignUnconfirmed {
+                kind: SignKind::In,
+                planned: at(8, 0),
+                reason: network(),
+            }
+        );
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn post_and_verify_reports_each_outcome() {
+        let confirmed = working_today(at(9, 0));
+        assert_eq!(
+            post_and_verify(&confirmed, at(9, 0), &settings(), 0).await,
+            Ok(SignCheck::Confirmed)
+        );
+        let mut hidden = working_today(at(9, 0));
+        hidden.drop_signs = true;
+        assert_eq!(
+            post_and_verify(&hidden, at(9, 0), &settings(), 0).await,
+            Ok(SignCheck::NotVisible)
+        );
+        let mut unknown = working_today(at(9, 0));
+        unknown.drop_signs = true;
+        unknown.sign_error = Some(network());
+        assert_eq!(
+            post_and_verify(&unknown, at(9, 0), &settings(), 0).await,
+            Ok(SignCheck::Unknown(network()))
+        );
+        assert_eq!(
+            confirmed.sign_calls() + hidden.sign_calls() + unknown.sign_calls(),
+            3
         );
     }
 
