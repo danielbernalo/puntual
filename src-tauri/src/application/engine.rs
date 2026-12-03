@@ -1258,6 +1258,159 @@ mod tests {
         assert_eq!(provider.sign_calls(), 0);
     }
 
+    fn seeded_attempt(outcome: AttemptOutcome) -> AppState {
+        let mut seeded = state(false);
+        let entry = PlannedSign {
+            kind: SignKind::In,
+            theoretical: at(8, 0),
+            planned: at(8, 0),
+        };
+        seeded.record_attempt(SignRef::new(d(2), 0, &entry), at(8, 0), outcome);
+        seeded
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_sign_is_not_reposted_across_cycles_and_restarts() {
+        let engine = live();
+        let provider = working_days(at(8, 0));
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Signed(sign) if sign.id() == entry_id()
+        ));
+        for minute in 1..6 {
+            assert!(matches!(
+                engine.cycle(&provider, at(8, minute)).await,
+                CycleReport::Waiting {
+                    kind: SignKind::Out,
+                    ..
+                }
+            ));
+        }
+        let restarted = reload(&engine);
+        for (hour, minute) in [(8, 6), (8, 10), (12, 0)] {
+            assert!(matches!(
+                restarted.cycle(&provider, at(hour, minute)).await,
+                CycleReport::Waiting {
+                    kind: SignKind::Out,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(engine.notifier().bodies(), ["Entrada registrada 08:00"]);
+        assert!(restarted.notifier().sent().is_empty());
+        assert_eq!(
+            saved(&restarted).attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_attempt_that_woffu_does_not_show_blocks_after_restart() {
+        let engine = engine_with(seeded_attempt(AttemptOutcome::Confirmed));
+        let mut provider = working_days(at(8, 2));
+        provider.drop_signs = true;
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 2)).await,
+            CycleReport::Blocked(sign) if sign.id() == entry_id()
+        ));
+        let restarted = reload(&engine);
+        for (hour, minute) in [(8, 3), (9, 30)] {
+            assert!(matches!(
+                restarted.cycle(&provider, at(hour, minute)).await,
+                CycleReport::Blocked(_)
+            ));
+        }
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(engine.notifier().sent().len(), 1);
+        assert!(restarted.notifier().sent().is_empty());
+        let state = saved(&restarted);
+        assert_eq!(
+            state.decision(&entry_id()).unwrap().reason,
+            DecisionReason::Unconfirmed
+        );
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn dry_run_never_posts_across_cycles_and_restarts_then_posts_once_live() {
+        let engine = engine_with(state(true));
+        let provider = working_days(at(8, 0));
+        for minute in 0..4 {
+            engine.cycle(&provider, at(8, minute)).await;
+        }
+        let restarted = reload(&engine);
+        for minute in 4..8 {
+            restarted.cycle(&provider, at(8, minute)).await;
+        }
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(
+            engine.notifier().bodies(),
+            ["Puntual ficharía ahora: Entrada 08:00"]
+        );
+        assert!(restarted.notifier().sent().is_empty());
+        assert_eq!(
+            saved(&restarted).attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::DryRun
+        );
+
+        // Switching to live: the dry run did not post, so it posts once.
+        let live = reload(&restarted);
+        let settings = Settings {
+            dry_run: false,
+            ..live.settings()
+        };
+        live.set_settings(settings, at(8, 8)).unwrap();
+        assert!(matches!(
+            live.cycle(&provider, at(8, 8)).await,
+            CycleReport::Signed(_)
+        ));
+        let live = reload(&live);
+        live.cycle(&provider, at(8, 9)).await;
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(
+            saved(&live).attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn every_attempt_outcome_is_handled_after_a_restart() {
+        // The exhaustive match forces a decision when an outcome is added.
+        for outcome in [
+            AttemptOutcome::Confirmed,
+            AttemptOutcome::Unconfirmed,
+            AttemptOutcome::Rejected,
+            AttemptOutcome::DryRun,
+        ] {
+            let blocks = match outcome {
+                AttemptOutcome::Confirmed
+                | AttemptOutcome::Unconfirmed
+                | AttemptOutcome::Rejected => true,
+                AttemptOutcome::DryRun => false,
+            };
+            let mut provider = working_days(at(8, 2));
+            provider.drop_signs = blocks;
+            let engine = reload(&engine_with(seeded_attempt(outcome)));
+            let first = engine.cycle(&provider, at(8, 2)).await;
+            let restarted = reload(&engine);
+            let second = restarted.cycle(&provider, at(8, 3)).await;
+            if blocks {
+                assert!(matches!(first, CycleReport::Blocked(_)), "{outcome:?}");
+                assert!(matches!(second, CycleReport::Blocked(_)), "{outcome:?}");
+                assert_eq!(provider.sign_calls(), 0, "{outcome:?}");
+            } else {
+                // A dry run is not a post: a live engine signs it once.
+                assert!(matches!(first, CycleReport::Signed(_)), "{outcome:?}");
+                assert!(matches!(second, CycleReport::Waiting { .. }), "{outcome:?}");
+                assert_eq!(provider.sign_calls(), 1, "{outcome:?}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn signs_when_due_and_records_it_as_confirmed() {
         let engine = live();
