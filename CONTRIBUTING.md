@@ -234,10 +234,16 @@ and published by a maintainer:
    `node scripts/check-version.mjs`. Merge that through a pull request.
 3. Tag the merge commit and push the tag:
    `git tag v<version> && git push origin v<version>`.
-4. The workflow checks that the tag matches the version, then builds Linux,
-   macOS (Apple silicon and Intel) and Windows installers and uploads them to a
-   **draft** release.
-5. Download and try at least one installer, then publish the draft on GitHub.
+4. The workflow checks that the tag matches the version and builds Linux,
+   macOS (Apple silicon and Intel) and Windows installers without any write
+   token. A last job, which runs no project code, attests their build
+   provenance and uploads them with `SHA256SUMS` to a **draft** release.
+5. Download and try at least one installer, check it with
+   `gh attestation verify <file> --repo danielbernalo/puntual`, then publish the
+   draft on GitHub.
+
+Only maintainers can create, move or delete `v*` tags (a tag ruleset enforces
+it), so a release always starts from a maintainer's tag.
 
 Pull requests that change the release setup build the same installers as
 workflow artifacts without creating a release. Builds are not code-signed yet.

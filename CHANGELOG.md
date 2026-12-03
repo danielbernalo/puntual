@@ -127,4 +127,12 @@ everything below is on `main`.
   no further prompts are opened while it waits, and you are notified once
   that Puntual cannot sign until the keychain can be read.
 
+### Security
+
+- Releases include a `SHA256SUMS` file and a build-provenance attestation for
+  every installer, so a download can be checked before opening an unsigned
+  build (see "Verify a download" in the README).
+- Installers are built without any write access to the repository. Only a
+  final job that runs no project code uploads them to the draft release.
+
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main
