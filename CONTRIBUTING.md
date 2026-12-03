@@ -245,12 +245,16 @@ and published by a maintainer:
 Only repository admins can create, move or delete `v*` tags (a tag ruleset
 enforces it), so a release always starts from an admin's tag.
 
-If only the "Draft release" job of a tag run fails (for example a GitHub API
-outage), use "Re-run failed jobs" within 7 days: it reuses the installers built
-by that run, which are kept for 7 days. "Re-run all jobs" rebuilds every
-platform, so the uploaded files would no longer be the ones that were checked
-and checksummed earlier; after 7 days, delete the draft and push a new patch
-version instead.
+If a build or the "Release assets" job of a tag run fails, use "Re-run failed
+jobs" (or "Re-run all jobs"): nothing has been uploaded to the release yet.
+
+If only the last job, `release` (shown as "Draft release"), fails, for example
+during a GitHub API outage, use "Re-run failed jobs". It reuses the installers
+already built and checksummed by that run, which are kept for as long as
+`retention-days` on the `release-assets` upload in
+`.github/workflows/release.yml` says (7 days). "Re-run all jobs" would rebuild
+every platform instead. Once those files have expired, delete the draft and
+push a new patch version.
 
 Pull requests that change the release setup build the same installers as
 workflow artifacts without creating a release. Builds are not code-signed yet.
