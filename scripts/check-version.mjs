@@ -62,7 +62,10 @@ export function checkVersions(versions, tag) {
 
 // Node resolves symlinks for the main module but not in process.argv[1], so
 // compare real paths; otherwise a symlinked checkout would skip the check.
+// Only a file: module can be the script being run; any other URL (for example
+// under a test runner) is an import, and importing must never throw.
 const isMain =
+  import.meta.url.startsWith("file:") &&
   Boolean(process.argv[1]) &&
   realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
 if (isMain) {

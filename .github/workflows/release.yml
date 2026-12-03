@@ -56,15 +56,19 @@ jobs:
           TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/check-version.mjs "$TAG"
       # Fail before building anything when this tag's release is already published.
-      # This endpoint returns published releases only, so an existing draft is fine.
+      # The same script (anchor "check-not-published") runs again right before the
+      # upload in the "release" job, which must not run repository scripts.
+      # The endpoint returns published releases only: 404 means there is no
+      # published release for the tag (only a draft, or none).
       - name: Check that the tag is not released yet
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: |
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2> error.txt; then
-            echo "::error::Release $TAG is already published; bump the version and tag again."
+        run: &check-not-published |
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" --silent 2> error.txt; then
+            echo "::error::Release $TAG is already published; nothing was uploaded. Bump the version and tag again."
             exit 1
           fi
           if ! grep -q "HTTP 404" error.txt; then
@@ -184,17 +188,10 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: dist/*
-      # Checked again right before uploading, in case the draft was published meanwhile.
-      # This endpoint returns published releases only, so 404 means it is still a draft.
+      # Same check as the "version" job, in case the draft was published meanwhile.
+      # A 404 can also mean the draft was deleted; the upload then fails on its own.
+      # With immutable releases enabled, GitHub also refuses uploads to a published release.
+      - name: Check that the draft is still unpublished
+        run: *check-not-published
       - name: Upload the installers and SHA256SUMS
-        run: |
-          if gh api "repos/$GH_REPO/releases/tags/$TAG" --silent 2> error.txt; then
-            echo "::error::Release $TAG was published while this job ran; nothing was uploaded."
-            exit 1
-          fi
-          if ! grep -q "HTTP 404" error.txt; then
-            cat error.txt
-            echo "::error::Could not check whether release $TAG is published."
-            exit 1
-          fi
-          gh release upload "$TAG" dist/* --clobber
+        run: gh release upload "$TAG" dist/* --clobber

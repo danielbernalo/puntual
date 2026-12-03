@@ -248,6 +248,11 @@ and published by a maintainer:
 Only repository admins can create, move or delete `v*` tags (a tag ruleset
 enforces it), so a release always starts from an admin's tag.
 
+Releases are immutable once published (a repository setting): their files and
+tag can no longer change, and the tag name cannot be used again even if the
+release is deleted. Check the draft before publishing; to fix a published
+release, bump the version and tag again.
+
 If a build or the "Release assets" job of a tag run fails, use "Re-run failed
 jobs" (or "Re-run all jobs"): nothing has been uploaded to the release yet.
 
