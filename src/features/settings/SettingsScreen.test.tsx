@@ -69,6 +69,27 @@ describe("Cuenta", () => {
   });
 });
 
+describe("confirmation dialog", () => {
+  it.each([
+    ["logout", () => screen.getByRole("button", { name: "Cerrar sesión" })],
+    ["dry run off", () => screen.getByRole("switch", { name: "Modo prueba" })],
+  ])("opens as a modal over the page for %s", async (_name, trigger) => {
+    setup();
+    await userEvent.click(trigger());
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.closest("section")).toBeNull();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("closes with Escape without doing anything", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(backend.calls().some(([c]) => c === "logout")).toBe(false);
+  });
+});
+
 describe("Modo prueba", () => {
   it("explains that Puntual only notifies while it is on", () => {
     setup();
