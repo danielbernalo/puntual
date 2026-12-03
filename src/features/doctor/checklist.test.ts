@@ -104,6 +104,12 @@ describe("deriveChecklist", () => {
       expect(i.status).toBe("ok");
       expect(i.message).toBe("Jornada completa");
     });
+    it("ok 'Jornada completa' when a finished day has signs that were not needed", () => {
+      const plan = [planEntry({ status: "notNeeded" }), planEntry({ status: "done" })];
+      const i = item("nextSign", { snapshot: snapshot({ date: TODAY, day: "working", plan, nextSign: null }) });
+      expect(i.status).toBe("ok");
+      expect(i.message).toBe("Jornada completa");
+    });
     it("warns on a working day with a plan but nothing pending nor done", () => {
       const p = planEntry({ status: "planned" });
       const i = item("nextSign", { snapshot: snapshot({ date: TODAY, day: "working", plan: [p], nextSign: null }) });

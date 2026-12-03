@@ -61,6 +61,19 @@ impl FakeProvider {
         self
     }
 
+    /// Woffu signs of `date` as `(hour, minute, kind)`.
+    pub fn with_registered(self, date: NaiveDate, signs: &[(u32, u32, SignKind)]) -> Self {
+        let signs = signs
+            .iter()
+            .map(|&(h, m, kind)| RegisteredSign {
+                at: date.and_hms_opt(h, m, 0).unwrap(),
+                kind,
+            })
+            .collect();
+        self.signs.lock().unwrap().insert(date, signs);
+        self
+    }
+
     pub fn sign_calls(&self) -> u32 {
         *self.sign_calls.lock().unwrap()
     }
@@ -116,10 +129,11 @@ impl TimeTrackingProvider for FakeProvider {
         if !self.drop_signs {
             let mut all = self.signs.lock().unwrap();
             let day = all.entry(self.sign_at.date()).or_default();
-            let kind = if day.len().is_multiple_of(2) {
-                SignKind::In
-            } else {
-                SignKind::Out
+            let kind = match day.last() {
+                Some(RegisteredSign {
+                    kind: SignKind::In, ..
+                }) => SignKind::Out,
+                _ => SignKind::In,
             };
             day.push(RegisteredSign {
                 at: self.sign_at,

@@ -307,6 +307,8 @@ mod tests {
             day_names: Vec::new(),
             next_sign: Some(plan[1].clone()),
             plan,
+            woffu_signs: Vec::new(),
+            theoretical_minutes: Some(480),
             pending: Vec::new(),
             pending_count: 0,
             paused: false,

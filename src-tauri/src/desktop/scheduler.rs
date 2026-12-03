@@ -425,10 +425,7 @@ mod tests {
             }
         );
         let missed = report.missed.expect("check was due").expect("check ran");
-        assert_eq!(
-            missed.raised,
-            vec!["2026-12-01T08:00-in", "2026-12-01T17:00-out"]
-        );
+        assert_eq!(missed.raised, vec!["2026-12-01T08:00-in"]);
         assert_eq!(provider.sign_calls(), 0);
         let pending: Vec<_> = engine
             .store()
@@ -438,8 +435,8 @@ mod tests {
             .into_iter()
             .map(|p| p.id)
             .collect();
-        assert_eq!(pending, vec!["2026-12-01T08:00-in", "2026-12-01T17:00-out"]);
-        assert_eq!(engine.notifier().sent().len(), 2);
+        assert_eq!(pending, vec!["2026-12-01T08:00-in"]);
+        assert_eq!(engine.notifier().sent().len(), 1);
     }
 
     #[tokio::test]

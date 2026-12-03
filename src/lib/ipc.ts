@@ -22,7 +22,7 @@ export type DayKind =
   | "absence"
   | "companyEvent"
   | "unknown";
-export type EntryStatus = "done" | "dryRun" | "unconfirmed" | "rejected" | "planned";
+export type EntryStatus = "done" | "dryRun" | "unconfirmed" | "rejected" | "planned" | "notNeeded";
 export type ErrorKind = "sessionExpired" | "network" | "unexpected" | "storage" | "signRejected";
 export type DecisionReason = "catchUp" | "unconfirmed" | "missed" | "rejected";
 export type Resolution = "signNow" | "ignore";
@@ -34,12 +34,18 @@ export interface PlanEntry {
   status: EntryStatus;
 }
 
+export interface WoffuSign {
+  at: IsoDateTime;
+  kind: SignKind;
+}
+
 export interface SignRef {
   date: IsoDate;
   index: number;
   kind: SignKind;
   theoretical: IsoDateTime;
   planned: IsoDateTime;
+  manual?: boolean;
 }
 
 export interface PendingDecision {
@@ -57,6 +63,8 @@ export interface StatusSnapshot {
   dayNames: string[];
   plan: PlanEntry[];
   nextSign: PlanEntry | null;
+  woffuSigns: WoffuSign[];
+  theoreticalMinutes: number | null;
   pending: PendingDecision[];
   pendingCount: number;
   paused: boolean;
