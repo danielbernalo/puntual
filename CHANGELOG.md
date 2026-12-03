@@ -43,8 +43,7 @@ everything below is on `main`.
 - Pending decisions for signs skipped while the computer was off or asleep,
   for unconfirmed signs, and for missing signs of today and the previous
   working day. Each is notified once, survives restarts, and can be signed now
-  (today's signs only, in order) or ignored. Registering a missed sign at its
-  planned time instead is not available yet.
+  (today's signs only, in order) or ignored.
 - An expired Woffu session is notified once until Puntual reads Woffu
   successfully again; network errors are reported without notifications.
 - Pause automatic signing for today only.
@@ -73,6 +72,11 @@ everything below is on `main`.
   warnings for pending decisions and buttons to sign now and to pause or resume
   today.
 - Pendientes: one card per pending decision, with sign now and ignore.
+- Pendientes: "Corregir en Woffu" opens your company's Woffu in the browser and
+  shows what to add there (Presencia, the day, Modificar, the sign and its
+  theoretical time); "Ya lo corregí" then closes the decision. Woffu's API
+  cannot create a sign at a past time, so Puntual never writes past signs
+  itself.
 - Calendario: a month view of working days, holidays, vacations, absences and
   weekends from Woffu. Selecting a day shows its schedule and the signs
   registered for it. Woffu is only read.

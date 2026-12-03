@@ -1,14 +1,17 @@
 import { useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { CommandError, resolveDecision, type Resolution } from "@/lib/ipc";
 import { commandErrorMessage } from "@/app/messages";
 import type { PendingScreenProps } from "@/app/types";
 import { PendingList } from "./PendingList";
-import { resolveOutcomeMessage } from "./pending";
+import { resolveOutcomeMessage, woffuUrl } from "./pending";
 
 /** Container: owns the IPC calls and the per-card state. */
-export function PendingScreen({ snapshot, refreshSnapshot }: PendingScreenProps) {
+export function PendingScreen({ snapshot, session, refreshSnapshot }: PendingScreenProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
+  const [openedIds, setOpenedIds] = useState<string[]>([]);
+  const url = woffuUrl(session.host);
 
   const resolve = async (id: string, action: Resolution) => {
     setBusyId(id);
@@ -28,6 +31,17 @@ export function PendingScreen({ snapshot, refreshSnapshot }: PendingScreenProps)
     setBusyId(null);
   };
 
+  const correctInWoffu = async (id: string) => {
+    if (!url) return;
+    setMessages(({ [id]: _dropped, ...rest }) => rest);
+    try {
+      await openUrl(url);
+      setOpenedIds((current) => (current.includes(id) ? current : [...current, id]));
+    } catch {
+      setMessages((current) => ({ ...current, [id]: "No se pudo abrir Woffu en el navegador." }));
+    }
+  };
+
   return (
     <PendingList
       decisions={snapshot.pending}
@@ -36,6 +50,10 @@ export function PendingScreen({ snapshot, refreshSnapshot }: PendingScreenProps)
       messages={messages}
       onSignNow={(id) => void resolve(id, "signNow")}
       onIgnore={(id) => void resolve(id, "ignore")}
+      canOpenWoffu={url !== null}
+      openedIds={openedIds}
+      onCorrectInWoffu={(id) => void correctInWoffu(id)}
+      onCorrected={(id) => void resolve(id, "ignore")}
     />
   );
 }
