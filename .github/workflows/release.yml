@@ -132,6 +132,7 @@ jobs:
           name: release-assets
           path: dist/
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   # Tags only: the one job with write access. It runs no project code: no checkout,
@@ -160,6 +161,7 @@ jobs:
           subject-path: dist/*
       - name: Create or reuse the draft release
         run: |
+          set -o pipefail
           releases=$(gh api --paginate "repos/$GH_REPO/releases" \
             | jq -c --arg tag "$TAG" '.[] | select(.tag_name == $tag) | {id, draft}')
           if printf '%s\n' "$releases" | jq -e 'select(.draft == false)' > /dev/null; then

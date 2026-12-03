@@ -71,6 +71,9 @@ The builds are **not code-signed yet**, so the system warns you the first time:
   icon needs AppIndicator support; on GNOME install the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
 
+Puntual starts in **dry run**: it shows what it would sign but sends nothing
+until you turn dry run off in Ajustes.
+
 ### Verify a download
 
 Each release has a `SHA256SUMS` file and a signed build-provenance attestation
@@ -79,14 +82,13 @@ for every installer, made by GitHub Actions from the tagged commit:
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing         # Linux
 shasum -a 256 -c SHA256SUMS --ignore-missing     # macOS
-gh attestation verify Puntual_*.dmg --repo danielbernalo/puntual
+gh attestation verify <installer-file> --repo danielbernalo/puntual   # any OS
 ```
 
 On Windows, compare `Get-FileHash .\Puntual_*_x64-setup.exe` with the line in
 `SHA256SUMS`, or run the same `gh attestation verify` command.
-
-Puntual starts in **dry run**: it shows what it would sign but sends nothing
-until you turn dry run off in Ajustes.
+`gh attestation verify` needs the [GitHub CLI](https://cli.github.com) signed in
+(`gh auth login`).
 
 ## Development
 
