@@ -2,14 +2,19 @@ name: Release
 
 # Builds installers for Linux, macOS and Windows.
 #
-# - Pushing a tag "v<version>" builds every platform and uploads the bundles to a
-#   DRAFT GitHub release. A maintainer reviews the draft and publishes it by hand.
+# - Every run builds the installers WITHOUT any write token and keeps them as
+#   workflow artifacts. The "assets" job checks that every installer is there and
+#   writes SHA256SUMS (scripts/collect-release-assets.mjs).
+# - Only a pushed tag "v<version>" runs the "release" job: it never checks out or
+#   runs project code, attests the build provenance of every file, and uploads
+#   them to a DRAFT GitHub release. A maintainer reviews the draft and publishes
+#   it by hand.
 # - Pull requests that touch the release setup, and manual runs (even on a tag),
-#   build the same bundles as workflow artifacts and never create a release.
+#   stop after "assets" and never create a release.
 # - Re-running a tag run reuses its draft; a tag whose release is already
-#   published fails instead of uploading to it.
+#   published fails in the first job, before anything is built.
 #
-# Builds are not code-signed yet (see the README for how to open them).
+# Builds are not code-signed yet (see the README for how to open and verify them).
 
 on:
   push:
@@ -19,6 +24,7 @@ on:
       - .github/workflows/release.yml
       - .github/actions/setup-build/**
       - scripts/check-version.mjs
+      - scripts/collect-release-assets.mjs
       - src-tauri/tauri.conf.json
       - src-tauri/Cargo.toml
       - src-tauri/Cargo.lock
@@ -49,11 +55,28 @@ jobs:
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/check-version.mjs "$TAG"
+      # Fail before building anything when this tag's release is already published.
+      # This endpoint returns published releases only, so an existing draft is fine.
+      - name: Check that the tag is not released yet
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2> error.txt; then
+            echo "::error::Release $TAG is already published; bump the version and tag again."
+            exit 1
+          fi
+          if ! grep -q "HTTP 404" error.txt; then
+            cat error.txt
+            echo "::error::Could not check whether release $TAG is published."
+            exit 1
+          fi
+          echo "Release $TAG is not published yet."
 
-  # Pull requests and manual runs: build and keep the bundles as workflow artifacts.
-  bundle:
-    name: Bundle (${{ matrix.name }})
-    if: github.event_name != 'push' || github.ref_type != 'tag'
+  # Every run: build without a write token and keep the bundles as workflow artifacts.
+  build:
+    name: Build (${{ matrix.name }})
     needs: version
     runs-on: ${{ matrix.platform }}
     strategy:
@@ -90,82 +113,88 @@ jobs:
           workflowArtifactNamePattern: puntual-[platform]-[arch]-[bundle]
           uploadUpdaterJson: false
 
-  # Tags: create one draft release first, so parallel builds never race to create it.
-  # Re-running the workflow reuses the draft of the same tag instead of adding another.
-  draft:
+  # Every run: collect the installers, check that none is missing, and checksum them.
+  assets:
+    name: Release assets
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # The runner's own Node.js is enough for this dependency-free script.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: puntual-*
+          path: artifacts
+      # The expected installers are listed in scripts/collect-release-assets.mjs.
+      - name: Collect the installers and write SHA256SUMS
+        run: node scripts/collect-release-assets.mjs artifacts dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-assets
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+          # Long enough to re-run a failed "release" job; CONTRIBUTING.md refers to this value.
+          retention-days: 7
+
+  # Tags only: the one job with write access. It runs no project code: no checkout,
+  # no dependencies, only the already-built files and GitHub's own tools.
+  release:
     name: Draft release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: version
+    needs: assets
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      release-id: ${{ steps.create.outputs.release-id }}
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
     steps:
-      - name: Create the draft release
-        id: create
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-assets
+          path: dist
+      - name: Create or reuse the draft release
         run: |
-          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+          set -o pipefail
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" \
             | jq -c --arg tag "$TAG" '.[] | select(.tag_name == $tag) | {id, draft}')
           if printf '%s\n' "$releases" | jq -e 'select(.draft == false)' > /dev/null; then
             echo "::error::Release $TAG is already published; bump the version and tag again."
             exit 1
           fi
-          id=$(printf '%s\n' "$releases" | jq -r 'select(.draft == true) | .id' | head -n 1)
-          if [ -n "$id" ]; then
-            echo "Reusing draft release $id for $TAG."
+          drafts=$(printf '%s\n' "$releases" | jq -s 'map(select(.draft == true)) | length')
+          if [ "$drafts" -gt 1 ]; then
+            echo "::error::Found $drafts draft releases for $TAG; delete the extra ones and re-run."
+            exit 1
+          elif [ "$drafts" -eq 1 ]; then
+            echo "Reusing the draft release of $TAG."
           else
-            notes="Installers for Linux (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). These builds are not code-signed yet: see \"Install\" in the README for how to open them. Changes are listed in CHANGELOG.md."
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            notes="Installers for Linux (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). These builds are not code-signed yet: see \"Install\" in the README for how to open them and how to check SHA256SUMS and the build provenance. Changes are listed in CHANGELOG.md."
+            gh api "repos/$GH_REPO/releases" \
               -f tag_name="$TAG" -f name="Puntual $TAG" -f body="$notes" \
-              -F draft=true -F prerelease=false --jq .id)
+              -F draft=true -F prerelease=false > /dev/null
           fi
-          echo "release-id=$id" >> "$GITHUB_OUTPUT"
-
-  # Tags: build and upload the bundles to that draft release.
-  publish:
-    name: Publish (${{ matrix.name }})
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: draft
-    runs-on: ${{ matrix.platform }}
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux
-            platform: ubuntu-22.04
-            targets: ""
-            args: ""
-          - name: macos-arm64
-            platform: macos-latest
-            targets: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin
-          - name: macos-x64
-            platform: macos-latest
-            targets: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin
-          - name: windows
-            platform: windows-latest
-            targets: ""
-            args: ""
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Attest the build provenance of every file
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-build
-        with:
-          rust-targets: ${{ matrix.targets }}
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          releaseId: ${{ needs.draft.outputs.release-id }}
-          tagName: ${{ github.ref_name }}
-          releaseDraft: true
-          args: ${{ matrix.args }}
-          uploadUpdaterJson: false
+          subject-path: dist/*
+      # Checked again right before uploading, in case the draft was published meanwhile.
+      # This endpoint returns published releases only, so 404 means it is still a draft.
+      - name: Upload the installers and SHA256SUMS
+        run: |
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" --silent 2> error.txt; then
+            echo "::error::Release $TAG was published while this job ran; nothing was uploaded."
+            exit 1
+          fi
+          if ! grep -q "HTTP 404" error.txt; then
+            cat error.txt
+            echo "::error::Could not check whether release $TAG is published."
+            exit 1
+          fi
+          gh release upload "$TAG" dist/* --clobber

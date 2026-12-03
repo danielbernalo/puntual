@@ -74,6 +74,24 @@ The builds are **not code-signed yet**, so the system warns you the first time:
 Puntual starts in **dry run**: it shows what it would sign but sends nothing
 until you turn dry run off in Ajustes.
 
+### Verify a download
+
+Each release has a `SHA256SUMS` file and a signed build-provenance attestation
+for every installer, made by GitHub Actions from the tagged commit:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing         # Linux
+shasum -a 256 -c SHA256SUMS --ignore-missing     # macOS
+gh attestation verify <installer-file> --repo danielbernalo/puntual   # any OS
+```
+
+On Windows, run `Get-FileHash <installer-file>` (for the `.msi` or the
+`setup.exe`) and compare the hash with its line in `SHA256SUMS`; PowerShell
+prints it in uppercase, so ignore the case. Or run the same
+`gh attestation verify` command.
+`gh attestation verify` needs the [GitHub CLI](https://cli.github.com) signed in
+(`gh auth login`).
+
 ## Development
 
 Toolchain versions are pinned in [`mise.toml`](mise.toml) (Rust stable, Node 24, pnpm 11).

@@ -141,4 +141,12 @@ everything below is on `main`.
   comprobando tus fichajes, inténtalo en unos segundos" (in the tray and in the
   app) instead of a generic message. Nothing is sent in that case.
 
+### Security
+
+- Releases include a `SHA256SUMS` file and a build-provenance attestation for
+  every installer, so a download can be checked before opening an unsigned
+  build (see "Verify a download" in the README).
+- Installers are built without any write access to the repository. Only a
+  final job that runs no project code uploads them to the draft release.
+
 [Unreleased]: https://github.com/danielbernalo/puntual/commits/main
