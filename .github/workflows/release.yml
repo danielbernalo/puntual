@@ -1,20 +1,6 @@
 name: Release
 
-# Builds installers for Linux, macOS and Windows.
-#
-# - Every run builds the installers WITHOUT any write token and keeps them as
-#   workflow artifacts. The "assets" job checks that every installer is there and
-#   writes SHA256SUMS (scripts/collect-release-assets.mjs).
-# - Only a pushed tag "v<version>" runs the "release" job: it never checks out or
-#   runs project code, attests the build provenance of every file, and uploads
-#   them to a DRAFT GitHub release. A maintainer reviews the draft and publishes
-#   it by hand.
-# - Pull requests that touch the release setup, and manual runs (even on a tag),
-#   stop after "assets" and never create a release.
-# - Re-running a tag run reuses its draft; a tag whose release is already
-#   published fails in the first job, before anything is built.
-#
-# Builds are not code-signed yet (see the README for how to open and verify them).
+# Builds installers on every run; only a pushed v* tag uploads them to a draft release.
 
 on:
   push:
@@ -55,11 +41,7 @@ jobs:
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/check-version.mjs "$TAG"
-      # Fail before building anything when this tag's release is already published.
-      # The same script (anchor "check-not-published") runs again right before the
-      # upload in the "release" job, which must not run repository scripts.
-      # The endpoint returns published releases only: 404 means there is no
-      # published release for the tag (only a draft, or none).
+      # Anchored so the release job reuses it without running repository code.
       - name: Check that the tag is not released yet
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
@@ -79,7 +61,6 @@ jobs:
           fi
           echo "Release $TAG is not published yet."
 
-  # Every run: build without a write token and keep the bundles as workflow artifacts.
   build:
     name: Build (${{ matrix.name }})
     needs: version
@@ -118,7 +99,6 @@ jobs:
           workflowArtifactNamePattern: puntual-[platform]-[arch]-[bundle]
           uploadUpdaterJson: false
 
-  # Every run: collect the installers, check that none is missing, and checksum them.
   assets:
     name: Release assets
     needs: build
@@ -127,12 +107,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # The runner's own Node.js is enough for this dependency-free script.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: puntual-*
           path: artifacts
-      # The expected installers are listed in scripts/collect-release-assets.mjs.
       - name: Collect the installers and write SHA256SUMS
         run: node scripts/collect-release-assets.mjs artifacts dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -141,11 +119,10 @@ jobs:
           path: dist/
           if-no-files-found: error
           overwrite: true
-          # Long enough to re-run a failed "release" job; CONTRIBUTING.md refers to this value.
+          # CONTRIBUTING.md relies on this window to re-run a failed release job.
           retention-days: 7
 
-  # Tags only: the one job with write access. It runs no project code: no checkout,
-  # no dependencies, only the already-built files and GitHub's own tools.
+  # The only job with write access: it must never run repository code.
   release:
     name: Draft release
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -189,9 +166,6 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: dist/*
-      # Same check as the "version" job, in case the draft was published meanwhile.
-      # A 404 can also mean the draft was deleted; the upload then fails on its own.
-      # With immutable releases enabled, GitHub also refuses uploads to a published release.
       - name: Check that the draft is still unpublished
         env:
           PUBLISHED_MESSAGE: was published while this run was building or uploading; some files may be missing. Bump the version and tag again.
