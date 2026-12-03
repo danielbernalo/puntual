@@ -4,8 +4,10 @@ name: Release
 #
 # - Pushing a tag "v<version>" builds every platform and uploads the bundles to a
 #   DRAFT GitHub release. A maintainer reviews the draft and publishes it by hand.
-# - Pull requests that touch the release setup, and manual runs, build the same
-#   bundles as workflow artifacts and never create a release.
+# - Pull requests that touch the release setup, and manual runs (even on a tag),
+#   build the same bundles as workflow artifacts and never create a release.
+# - Re-running a tag run reuses its draft; a tag whose release is already
+#   published fails instead of uploading to it.
 #
 # Builds are not code-signed yet (see the README for how to open them).
 
@@ -19,7 +21,10 @@ on:
       - scripts/check-version.mjs
       - src-tauri/tauri.conf.json
       - src-tauri/Cargo.toml
+      - src-tauri/Cargo.lock
+      - src-tauri/icons/**
       - package.json
+      - pnpm-lock.yaml
   workflow_dispatch:
 
 permissions:
@@ -42,13 +47,13 @@ jobs:
           node-version: 24
       - name: Check that the versions (and the tag) agree
         env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/check-version.mjs "$TAG"
 
   # Pull requests and manual runs: build and keep the bundles as workflow artifacts.
   bundle:
     name: Bundle (${{ matrix.name }})
-    if: github.ref_type != 'tag'
+    if: github.event_name != 'push' || github.ref_type != 'tag'
     needs: version
     runs-on: ${{ matrix.platform }}
     strategy:
@@ -86,9 +91,10 @@ jobs:
           uploadUpdaterJson: false
 
   # Tags: create one draft release first, so parallel builds never race to create it.
+  # Re-running the workflow reuses the draft of the same tag instead of adding another.
   draft:
     name: Draft release
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: version
     runs-on: ubuntu-latest
     permissions:
@@ -102,16 +108,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          notes="Installers for Linux (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). These builds are not code-signed yet: see \"Install\" in the README for how to open them. Changes are listed in CHANGELOG.md."
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
-            -f tag_name="$TAG" -f name="Puntual $TAG" -f body="$notes" \
-            -F draft=true -F prerelease=false --jq .id)
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            | jq -c --arg tag "$TAG" '.[] | select(.tag_name == $tag) | {id, draft}')
+          if printf '%s\n' "$releases" | jq -e 'select(.draft == false)' > /dev/null; then
+            echo "::error::Release $TAG is already published; bump the version and tag again."
+            exit 1
+          fi
+          id=$(printf '%s\n' "$releases" | jq -r 'select(.draft == true) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            echo "Reusing draft release $id for $TAG."
+          else
+            notes="Installers for Linux (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). These builds are not code-signed yet: see \"Install\" in the README for how to open them. Changes are listed in CHANGELOG.md."
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" -f name="Puntual $TAG" -f body="$notes" \
+              -F draft=true -F prerelease=false --jq .id)
+          fi
           echo "release-id=$id" >> "$GITHUB_OUTPUT"
 
   # Tags: build and upload the bundles to that draft release.
   publish:
     name: Publish (${{ matrix.name }})
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: draft
     runs-on: ${{ matrix.platform }}
     permissions:
