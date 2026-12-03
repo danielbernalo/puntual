@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, write
 import { basename, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Keep in sync with the build matrix in .github/workflows/release.yml. */
+/** One per bundle and one dmg per macOS arch; keep in sync with release.yml (matrix and notes). */
 export const EXPECTED = { AppImage: 1, deb: 1, rpm: 1, dmg: 2, msi: 1, exe: 1 };
 
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

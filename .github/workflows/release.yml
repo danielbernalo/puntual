@@ -1,6 +1,6 @@
 name: Release
 
-# Builds installers on every run; only a pushed v* tag uploads them to a draft release.
+# Builds run without write access; only a v* tag runs "release", which uploads to a draft.
 
 on:
   push:
@@ -41,7 +41,7 @@ jobs:
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/check-version.mjs "$TAG"
-      # Anchored so the release job reuses it without running repository code.
+      # Reused by "release" via *check-not-published; 404 = no published release (draft or none).
       - name: Check that the tag is not released yet
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
@@ -166,6 +166,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: dist/*
+      # GH_TOKEN, GH_REPO and TAG come from the job env.
       - name: Check that the draft is still unpublished
         env:
           PUBLISHED_MESSAGE: was published while this run was building or uploading; some files may be missing. Bump the version and tag again.
