@@ -46,12 +46,6 @@ pub enum SignCheck {
     Unknown(ProviderError),
 }
 
-impl SignCheck {
-    pub fn is_confirmed(&self) -> bool {
-        matches!(self, Self::Confirmed)
-    }
-}
-
 /// Today's plan as read from the provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DayView {
@@ -116,17 +110,18 @@ pub async fn tick<P: TimeTrackingProvider>(
     )
 }
 
-/// Signs once and checks the sign was registered. Never retries the POST.
-/// Returns `true` only when the new sign is visible.
+/// Signs once and checks the sign was registered, telling a sign that is not
+/// visible from one that could not be confirmed. Never retries the POST.
+///
+/// This bypasses the engine's signing lock and its unconfirmed-attempt ledger,
+/// so it must not be used to sign for real outside the engine.
 pub async fn sign_and_verify<P: TimeTrackingProvider>(
     provider: &P,
     now: NaiveDateTime,
     settings: &PlanSettings,
-) -> Result<bool, ProviderError> {
+) -> Result<SignCheck, ProviderError> {
     let before = provider.signs(now.date()).await?.len();
-    Ok(post_and_verify(provider, now, settings, before)
-        .await?
-        .is_confirmed())
+    post_and_verify(provider, now, settings, before).await
 }
 
 /// Posts one sign and reads the signs back. Never retries the POST. Only
@@ -428,20 +423,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_sign_now_verifies() {
-        let provider = working_today(at(9, 31));
-        assert!(
-            sign_and_verify(&provider, at(9, 31), &settings())
-                .await
-                .unwrap()
+    async fn sign_and_verify_tells_each_outcome_apart() {
+        let confirmed = working_today(at(9, 31));
+        assert_eq!(
+            sign_and_verify(&confirmed, at(9, 31), &settings()).await,
+            Ok(SignCheck::Confirmed)
         );
-        let mut dropping = working_today(at(9, 31));
-        dropping.drop_signs = true;
-        assert!(
-            !sign_and_verify(&dropping, at(9, 31), &settings())
-                .await
-                .unwrap()
+        let mut hidden = working_today(at(9, 31));
+        hidden.drop_signs = true;
+        assert_eq!(
+            sign_and_verify(&hidden, at(9, 31), &settings()).await,
+            Ok(SignCheck::NotVisible)
         );
-        assert_eq!(dropping.sign_calls(), 1);
+        assert_eq!(hidden.sign_calls(), 1);
+        let mut unknown = working_today(at(9, 31));
+        unknown.drop_signs = true;
+        unknown.sign_error = Some(network());
+        assert_eq!(
+            sign_and_verify(&unknown, at(9, 31), &settings()).await,
+            Ok(SignCheck::Unknown(network()))
+        );
+        assert_eq!(unknown.sign_calls(), 1, "never retried");
+        let mut refused = working_today(at(9, 31));
+        refused.drop_signs = true;
+        refused.sign_error = Some(ProviderError::Unauthorized);
+        assert_eq!(
+            sign_and_verify(&refused, at(9, 31), &settings()).await,
+            Err(ProviderError::Unauthorized)
+        );
+        assert_eq!(refused.sign_calls(), 1);
     }
 }

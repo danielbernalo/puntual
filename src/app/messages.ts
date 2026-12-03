@@ -39,7 +39,7 @@ export function commandErrorMessage(error: CommandError): string {
 export function signNowMessage(outcome: SignNowOutcome): string {
   switch (outcome.outcome) {
     case "busy":
-      return "Ya hay un fichaje en curso.";
+      return "Puntual está comprobando tus fichajes, inténtalo en unos segundos";
     case "signed":
       return `${SIGN_KIND_LABEL[outcome.kind]} registrada a las ${formatTime(outcome.at)}.`;
     case "wouldSign":

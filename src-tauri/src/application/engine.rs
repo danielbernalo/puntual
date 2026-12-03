@@ -149,7 +149,8 @@ pub enum ResolveOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "outcome")]
 pub enum SignNowOutcome {
-    /// Another sign is in progress; nothing was posted.
+    /// A cycle, a resolution or another sign holds the signing lock (even
+    /// one that is only reading); nothing was posted.
     Busy,
     Signed {
         kind: SignKind,
@@ -264,6 +265,13 @@ enum Posted {
     /// same session: the sign itself is refused, the session is not expired.
     /// Nothing was registered.
     Refused,
+    /// Woffu refused the POST (401/403) and the read that followed was also
+    /// unauthorized: the session expired. The attempt stays unconfirmed, so it
+    /// is never posted automatically; the user resolves it after signing in.
+    /// `notified` tells whether this POST sent the expiry notification.
+    SessionExpired {
+        notified: bool,
+    },
     /// The attempt could not be saved, so nothing was posted.
     NotSaved,
 }
@@ -472,6 +480,7 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                         self.raise(sign, DecisionReason::Rejected, now);
                         CycleReport::Rejected(sign)
                     }
+                    Posted::SessionExpired { .. } => CycleReport::SessionExpired,
                     Posted::NotSaved => {
                         self.notify_storage_failed();
                         CycleReport::StorageFailed
@@ -593,6 +602,9 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                     error: ErrorKind::SignRejected,
                 }
             }
+            Posted::SessionExpired { .. } => ResolveOutcome::Failed {
+                error: ErrorKind::SessionExpired,
+            },
             Posted::NotSaved => ResolveOutcome::Failed {
                 error: ErrorKind::Storage,
             },
@@ -670,6 +682,16 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
             Posted::Refused => SignNowOutcome::Failed {
                 error: ErrorKind::SignRejected,
             },
+            Posted::SessionExpired { notified } => {
+                // A click always gets an answer, even when the expiry was
+                // already notified.
+                if !notified {
+                    self.notify(SESSION_EXPIRED_MESSAGE);
+                }
+                SignNowOutcome::Failed {
+                    error: ErrorKind::SessionExpired,
+                }
+            }
             Posted::NotSaved => SignNowOutcome::Failed {
                 error: ErrorKind::Storage,
             },
@@ -805,10 +827,40 @@ impl<S: StateStore, N: Notifier> Engine<S, N> {
                 Posted::Confirmed
             }
             Err(ProviderError::Unauthorized) => {
-                // Every caller has just read Woffu with this session, so the
-                // refusal is about the sign, not an expired session. Posting
-                // it again would be refused again: keep it out of the
-                // automatic flow.
+                // One read-only look, never a second POST, to tell a refused
+                // sign from a session that expired after the caller's read.
+                match provider.signs(now.date()).await {
+                    Err(ProviderError::Unauthorized) => {
+                        // Nothing was registered, but the unconfirmed attempt
+                        // stays: the user decides once signed in again.
+                        let (_, notified) =
+                            self.provider_failed_notifying(&ProviderError::Unauthorized, now);
+                        if let Some(sign) = sign {
+                            let note = session_expired_note(now);
+                            self.update(now, |state| state.flag_unconfirmed(sign, now, Some(note)));
+                        }
+                        return Posted::SessionExpired { notified };
+                    }
+                    Ok(signs) if signs.len() > signs_before => {
+                        // The sign was registered despite the 401/403.
+                        if let Some(sign) = sign {
+                            self.update(now, |state| {
+                                state.record_attempt(sign, now, AttemptOutcome::Confirmed);
+                            });
+                        }
+                        self.mark_signed(now, signs_before);
+                        self.notify(&format!(
+                            "{} registrada {}",
+                            label(kind),
+                            now.format("%H:%M")
+                        ));
+                        return Posted::Confirmed;
+                    }
+                    _ => {}
+                }
+                // The session answered the read, so the refusal is about the
+                // sign (or the cause is unclear). Posting it again would be
+                // refused again: keep it out of the automatic flow.
                 if let Some(sign) = sign {
                     self.update(now, |state| {
                         state.record_attempt(sign, now, AttemptOutcome::Rejected);
@@ -1026,6 +1078,13 @@ fn unconfirmed_note(now: NaiveDateTime) -> String {
     )
 }
 
+fn session_expired_note(now: NaiveDateTime) -> String {
+    format!(
+        "La sesión de Woffu caducó al enviar el fichaje de las {}. Inicia sesión y vuelve a fichar.",
+        now.format("%H:%M")
+    )
+}
+
 fn decision_message(sign: SignRef, reason: DecisionReason, today: NaiveDate) -> String {
     let what = article_label(sign.kind);
     let time = sign.theoretical.format("%H:%M");
@@ -1197,6 +1256,159 @@ mod tests {
         ));
         assert!(restarted.notifier().sent().is_empty());
         assert_eq!(provider.sign_calls(), 0);
+    }
+
+    fn seeded_attempt(outcome: AttemptOutcome) -> AppState {
+        let mut seeded = state(false);
+        let entry = PlannedSign {
+            kind: SignKind::In,
+            theoretical: at(8, 0),
+            planned: at(8, 0),
+        };
+        seeded.record_attempt(SignRef::new(d(2), 0, &entry), at(8, 0), outcome);
+        seeded
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_sign_is_not_reposted_across_cycles_and_restarts() {
+        let engine = live();
+        let provider = working_days(at(8, 0));
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Signed(sign) if sign.id() == entry_id()
+        ));
+        for minute in 1..6 {
+            assert!(matches!(
+                engine.cycle(&provider, at(8, minute)).await,
+                CycleReport::Waiting {
+                    kind: SignKind::Out,
+                    ..
+                }
+            ));
+        }
+        let restarted = reload(&engine);
+        for (hour, minute) in [(8, 6), (8, 10), (12, 0)] {
+            assert!(matches!(
+                restarted.cycle(&provider, at(hour, minute)).await,
+                CycleReport::Waiting {
+                    kind: SignKind::Out,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(engine.notifier().bodies(), ["Entrada registrada 08:00"]);
+        assert!(restarted.notifier().sent().is_empty());
+        assert_eq!(
+            saved(&restarted).attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_attempt_that_woffu_does_not_show_blocks_after_restart() {
+        let engine = engine_with(seeded_attempt(AttemptOutcome::Confirmed));
+        let mut provider = working_days(at(8, 2));
+        provider.drop_signs = true;
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 2)).await,
+            CycleReport::Blocked(sign) if sign.id() == entry_id()
+        ));
+        let restarted = reload(&engine);
+        for (hour, minute) in [(8, 3), (9, 30)] {
+            assert!(matches!(
+                restarted.cycle(&provider, at(hour, minute)).await,
+                CycleReport::Blocked(_)
+            ));
+        }
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(engine.notifier().sent().len(), 1);
+        assert!(restarted.notifier().sent().is_empty());
+        let state = saved(&restarted);
+        assert_eq!(
+            state.decision(&entry_id()).unwrap().reason,
+            DecisionReason::Unconfirmed
+        );
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn dry_run_never_posts_across_cycles_and_restarts_then_posts_once_live() {
+        let engine = engine_with(state(true));
+        let provider = working_days(at(8, 0));
+        for minute in 0..4 {
+            engine.cycle(&provider, at(8, minute)).await;
+        }
+        let restarted = reload(&engine);
+        for minute in 4..8 {
+            restarted.cycle(&provider, at(8, minute)).await;
+        }
+        assert_eq!(provider.sign_calls(), 0);
+        assert_eq!(
+            engine.notifier().bodies(),
+            ["Puntual ficharía ahora: Entrada 08:00"]
+        );
+        assert!(restarted.notifier().sent().is_empty());
+        assert_eq!(
+            saved(&restarted).attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::DryRun
+        );
+
+        // Switching to live: the dry run did not post, so it posts once.
+        let live = reload(&restarted);
+        let settings = Settings {
+            dry_run: false,
+            ..live.settings()
+        };
+        live.set_settings(settings, at(8, 8)).unwrap();
+        assert!(matches!(
+            live.cycle(&provider, at(8, 8)).await,
+            CycleReport::Signed(_)
+        ));
+        let live = reload(&live);
+        live.cycle(&provider, at(8, 9)).await;
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(
+            saved(&live).attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn every_attempt_outcome_is_handled_after_a_restart() {
+        // The exhaustive match forces a decision when an outcome is added.
+        for outcome in [
+            AttemptOutcome::Confirmed,
+            AttemptOutcome::Unconfirmed,
+            AttemptOutcome::Rejected,
+            AttemptOutcome::DryRun,
+        ] {
+            let blocks = match outcome {
+                AttemptOutcome::Confirmed
+                | AttemptOutcome::Unconfirmed
+                | AttemptOutcome::Rejected => true,
+                AttemptOutcome::DryRun => false,
+            };
+            let mut provider = working_days(at(8, 2));
+            provider.drop_signs = blocks;
+            let engine = reload(&engine_with(seeded_attempt(outcome)));
+            let first = engine.cycle(&provider, at(8, 2)).await;
+            let restarted = reload(&engine);
+            let second = restarted.cycle(&provider, at(8, 3)).await;
+            if blocks {
+                assert!(matches!(first, CycleReport::Blocked(_)), "{outcome:?}");
+                assert!(matches!(second, CycleReport::Blocked(_)), "{outcome:?}");
+                assert_eq!(provider.sign_calls(), 0, "{outcome:?}");
+            } else {
+                // A dry run is not a post: a live engine signs it once.
+                assert!(matches!(first, CycleReport::Signed(_)), "{outcome:?}");
+                assert!(matches!(second, CycleReport::Waiting { .. }), "{outcome:?}");
+                assert_eq!(provider.sign_calls(), 1, "{outcome:?}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -1424,6 +1636,153 @@ mod tests {
         );
         assert_eq!(state.session_expired_at, None);
         assert_eq!(engine.notifier().sent().len(), 1);
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    /// The session expired between the read and the sign POST: the POST gets
+    /// a 401 and so does the read that follows.
+    fn expiring_session(now: NaiveDateTime) -> FakeProvider {
+        let mut provider = refusing_signs(now);
+        provider.reads_fail_after_sign = Some(ProviderError::Unauthorized);
+        provider
+    }
+
+    /// The user signs in again: reads and signs work from now on.
+    fn sign_in_again(provider: &mut FakeProvider) {
+        provider.fail_reads(None);
+        provider.reads_fail_after_sign = None;
+        provider.sign_error = None;
+        provider.drop_signs = false;
+    }
+
+    #[tokio::test]
+    async fn a_sign_401_followed_by_a_401_read_is_an_expired_session() {
+        let engine = live();
+        let mut provider = expiring_session(at(8, 0));
+
+        assert_eq!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::SessionExpired
+        );
+        assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
+        let state = saved(&engine);
+        assert!(state.session_expired_at.is_some());
+        // Never a silent permanent refusal: the attempt still blocks the
+        // automatic flow and the user has a decision to resolve.
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Unconfirmed
+        );
+        assert_eq!(
+            state.decision(&entry_id()).unwrap().reason,
+            DecisionReason::Unconfirmed
+        );
+        // Neither later cycles nor a restart post it again, signed in or not.
+        assert_eq!(
+            engine.cycle(&provider, at(8, 1)).await,
+            CycleReport::SessionExpired
+        );
+        sign_in_again(&mut provider);
+        let restarted = reload(&engine);
+        assert!(matches!(
+            restarted.cycle(&provider, at(8, 2)).await,
+            CycleReport::Blocked(_)
+        ));
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(engine.notifier().sent().len(), 1, "expiry notified once");
+        // The user resolves the decision after signing in.
+        assert_eq!(
+            restarted
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(8, 3))
+                .await,
+            ResolveOutcome::Signed
+        );
+        assert_eq!(provider.sign_calls(), 2);
+        assert_eq!(saved(&restarted).session_expired_at, None);
+    }
+
+    #[tokio::test]
+    async fn a_manual_sign_401_followed_by_a_401_read_is_an_expired_session() {
+        let engine = live();
+        let mut provider = expiring_session(at(7, 40));
+        assert_eq!(
+            engine.sign_now(&provider, at(7, 40)).await,
+            SignNowOutcome::Failed {
+                error: ErrorKind::SessionExpired
+            }
+        );
+        assert_eq!(engine.notifier().bodies(), [SESSION_EXPIRED_MESSAGE]);
+        assert!(saved(&engine).session_expired_at.is_some());
+        assert_eq!(provider.sign_calls(), 1);
+
+        sign_in_again(&mut provider);
+        assert!(matches!(
+            engine.sign_now(&provider, at(7, 41)).await,
+            SignNowOutcome::Signed { .. }
+        ));
+        assert_eq!(provider.sign_calls(), 2);
+    }
+
+    #[tokio::test]
+    async fn resolving_a_decision_with_an_expired_session_keeps_it() {
+        let engine = live();
+        let provider = expiring_session(at(9, 30));
+        // Reads fail only after the first sign: the catch-up decision is raised.
+        engine.cycle(&provider, at(9, 30)).await;
+        assert_eq!(engine.notifier().sent().len(), 1, "catch-up decision");
+        assert_eq!(
+            engine
+                .resolve(&provider, &entry_id(), Resolution::SignNow, at(9, 31))
+                .await,
+            ResolveOutcome::Failed {
+                error: ErrorKind::SessionExpired
+            }
+        );
+        let state = saved(&engine);
+        assert!(state.decision(&entry_id()).is_some());
+        assert!(state.session_expired_at.is_some());
+        assert_eq!(provider.sign_calls(), 1);
+        assert_eq!(
+            engine.notifier().bodies().last().map(String::as_str),
+            Some(SESSION_EXPIRED_MESSAGE)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sign_401_with_an_unreadable_follow_up_is_still_rejected() {
+        let engine = live();
+        let mut provider = refusing_signs(at(8, 0));
+        provider.reads_fail_after_sign = Some(network());
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Rejected(_)
+        ));
+        let state = saved(&engine);
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Rejected
+        );
+        assert_eq!(state.session_expired_at, None);
+        assert_eq!(provider.sign_calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_sign_401_that_was_registered_anyway_is_confirmed() {
+        let engine = live();
+        let mut provider = working_days(at(8, 0));
+        provider.sign_error = Some(ProviderError::Unauthorized);
+        assert!(matches!(
+            engine.cycle(&provider, at(8, 0)).await,
+            CycleReport::Signed(_)
+        ));
+        let state = saved(&engine);
+        assert_eq!(
+            state.attempt(&entry_id()).unwrap().outcome,
+            AttemptOutcome::Confirmed
+        );
+        assert_eq!(state.session_expired_at, None);
+        assert!(state.pending.is_empty());
+        assert_eq!(engine.notifier().bodies(), ["Entrada registrada 08:00"]);
         assert_eq!(provider.sign_calls(), 1);
     }
 
@@ -2085,6 +2444,21 @@ mod tests {
                 assert_eq!(manual, SignNowOutcome::Busy);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_manual_sign_while_a_cycle_holds_the_lock_is_busy_and_posts_nothing() {
+        let engine = live();
+        let provider = working_days(at(8, 0));
+        let before = saved(&engine);
+        let _cycle_is_reading = engine.signing.lock().await;
+        assert_eq!(
+            engine.sign_now(&provider, at(8, 0)).await,
+            SignNowOutcome::Busy
+        );
+        assert_eq!(provider.sign_calls(), 0);
+        assert!(engine.notifier().sent().is_empty());
+        assert_eq!(saved(&engine), before, "no attempt was persisted");
     }
 
     #[tokio::test]
