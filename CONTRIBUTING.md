@@ -241,7 +241,9 @@ and published by a maintainer:
    there and writes `SHA256SUMS`. A last job, which runs no project code,
    creates or reuses the **draft** release, attests the build provenance of
    every file and uploads them.
-5. Download and try at least one installer, check it with
+5. Wait until the whole workflow run has finished: the draft appears before its
+   files are uploaded, and a published release can no longer get files.
+6. Download and try at least one installer, check it with
    `gh attestation verify <file> --repo danielbernalo/puntual`, then publish the
    draft on GitHub.
 
