@@ -141,7 +141,6 @@ describe("PendingScreen: correct in Woffu", () => {
   it("asks the backend to open the company Woffu without resolving the decision", async () => {
     render(<PendingScreen {...base()} />);
     await userEvent.click(screen.getByRole("button", { name: "Corregir en Woffu" }));
-    // The backend builds the address from the stored session; the window passes none.
     expect(backend.calls().filter(([cmd]) => cmd === "open_woffu")).toEqual([["open_woffu", undefined]]);
     expect(backend.calls().filter(([cmd]) => cmd === "resolve_decision")).toEqual([]);
     expect(await screen.findByRole("button", { name: "Ya lo corregí" })).toBeInTheDocument();

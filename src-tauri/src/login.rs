@@ -71,17 +71,13 @@ pub fn company_host(url: &str) -> Option<String> {
     valid.then_some(host)
 }
 
-/// The root address of a company's Woffu site, from a stored host. The host is
-/// parsed as part of a URL and must come back unchanged (apart from case) as a
-/// valid company host (see [`company_host`]): anything the parser would drop or
-/// rewrite, such as user info, a port, a path or a trailing dot, gives `None`.
+/// `None` unless the host survives URL parsing unchanged, so nothing can be smuggled in.
 pub fn woffu_home_url(host: &str) -> Option<String> {
     company_host(&format!("https://{host}/"))
         .filter(|parsed| parsed.eq_ignore_ascii_case(host))
         .map(|parsed| format!("https://{parsed}/"))
 }
 
-/// The company Woffu address of the stored session, or why there is none.
 pub fn woffu_url_from(
     loaded: Result<Option<StoredSession>, CredentialError>,
 ) -> Result<String, CommandError> {
@@ -335,9 +331,7 @@ pub async fn session_status() -> SessionStatus {
     SessionStatus::from_load(loaded, Utc::now())
 }
 
-/// Opens the company Woffu site of the stored session in the default browser.
-/// The address is built here from the stored host, so the window itself needs
-/// no permission to open URLs and cannot open any other address.
+/// Built in Rust so the window needs no permission to open URLs.
 #[tauri::command]
 pub async fn open_woffu(app: AppHandle) -> Result<(), CommandError> {
     let loaded = tauri::async_runtime::spawn_blocking(|| KeychainCredentialStore.load())

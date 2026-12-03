@@ -10,7 +10,6 @@ export function PendingScreen({ snapshot, session, refreshSnapshot }: PendingScr
   const [busyId, setBusyId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [openedIds, setOpenedIds] = useState<string[]>([]);
-  // Only decides whether to offer the button; the backend builds and checks the address.
   const canOpenWoffu = woffuUrl(session.host) !== null;
 
   const resolve = async (id: string, action: Resolution) => {
@@ -39,8 +38,6 @@ export function PendingScreen({ snapshot, session, refreshSnapshot }: PendingScr
       setOpenedIds((current) => (current.includes(id) ? current : [...current, id]));
     } catch (rejection) {
       const error = toCommandError(rejection);
-      // "unavailable" means the browser could not be opened; other codes say why
-      // there was nothing to open (no session, keychain locked).
       const message =
         error.code === "unavailable" || error.code === "unknown"
           ? "No se pudo abrir Woffu en el navegador."
