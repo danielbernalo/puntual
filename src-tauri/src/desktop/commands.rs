@@ -28,6 +28,9 @@ pub enum CommandError {
     KeychainUnavailable,
     /// The settings were not changed; the detail says why.
     InvalidSettings(InvalidSettings),
+    /// A read-only request could not be answered: Woffu was unreachable or
+    /// answered something unexpected, or the request itself was invalid.
+    Unavailable,
 }
 
 /// Why a settings change was refused, e.g.
@@ -166,7 +169,7 @@ pub fn update_settings(
     Ok(view)
 }
 
-async fn load_provider(desktop: &Desktop) -> Result<WoffuClient, CommandError> {
+pub(super) async fn load_provider(desktop: &Desktop) -> Result<WoffuClient, CommandError> {
     let load = session::load_provider().await;
     desktop.set_session(load.state());
     match load {

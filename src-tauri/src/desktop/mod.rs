@@ -4,6 +4,7 @@
 //! `domain`; this module only wires them to Tauri.
 
 pub mod autostart;
+pub mod calendar;
 pub mod commands;
 pub mod notifier;
 pub mod scheduler;

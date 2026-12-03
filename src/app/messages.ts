@@ -26,6 +26,8 @@ export function commandErrorMessage(error: CommandError): string {
       return "No hay sesión iniciada en Woffu.";
     case "keychainUnavailable":
       return "No se pudo acceder al llavero del sistema.";
+    case "unavailable":
+      return "No se pudo conectar con Woffu. Comprueba tu conexión e inténtalo de nuevo.";
     case "invalidSettings":
       return "Los ajustes no son válidos.";
     case "unknown":

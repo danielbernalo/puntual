@@ -131,6 +131,7 @@ export type InvalidSettings =
 export type CommandErrorPayload =
   | { error: "noSession" }
   | { error: "keychainUnavailable" }
+  | { error: "unavailable" }
   | { error: "invalidSettings"; detail: InvalidSettings };
 
 export type CommandErrorCode = CommandErrorPayload["error"] | "unknown";
@@ -148,7 +149,7 @@ export class CommandError extends Error {
   }
 }
 
-const KNOWN_CODES = ["noSession", "keychainUnavailable", "invalidSettings"];
+const KNOWN_CODES = ["noSession", "keychainUnavailable", "unavailable", "invalidSettings"];
 
 /** Turns whatever `invoke` rejected with into a `CommandError`. Never keeps raw text. */
 export function toCommandError(rejection: unknown): CommandError {

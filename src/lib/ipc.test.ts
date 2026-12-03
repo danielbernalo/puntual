@@ -57,6 +57,12 @@ describe("commands", () => {
     expect(error.detail).toEqual(detail);
   });
 
+  it("keeps the unavailable code", async () => {
+    invokeMock.mockRejectedValue({ error: "unavailable" });
+    const error = (await ipc.logout().catch((e: unknown) => e)) as ipc.CommandError;
+    expect(error.code).toBe("unavailable");
+  });
+
   it("maps unknown rejections to code unknown without keeping their text", async () => {
     invokeMock.mockRejectedValue("secret-looking text");
     const error = (await ipc.logout().catch((e: unknown) => e)) as ipc.CommandError;
