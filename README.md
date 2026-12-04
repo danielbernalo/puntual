@@ -8,6 +8,14 @@ notifies you when today's or the previous working day's sign is missing.
 > **Status:** early development. Dry run is on by default: signing against a live
 > Woffu account has not been verified yet.
 
+## Screenshots
+
+The Hoy view on each system:
+
+| Linux | Windows | macOS |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/linux.png" alt="Puntual on Linux" width="260"> | <img src="docs/screenshots/windows.png" alt="Puntual on Windows" width="260"> | <img src="docs/screenshots/macos.png" alt="Puntual on macOS" width="260"> |
+
 ## Disclaimer
 
 - Puntual is **unofficial** and **not affiliated with Woffu**. It uses Woffu's private
