@@ -1,6 +1,6 @@
 [package]
 name = "puntual"
-version = "0.1.0"
+version = "0.1.1"
 description = "Desktop app that signs Woffu clock-in/out at your theoretical schedule"
 authors = ["Puntual contributors"]
 license = "MIT"

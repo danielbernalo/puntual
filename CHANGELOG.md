@@ -6,6 +6,8 @@ Every release of Puntual, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-04
+
 ### Security
 
 - The macOS app is signed with a Developer ID certificate and notarized by
@@ -172,5 +174,6 @@ Every release of Puntual, newest first. The format follows
 - The app window can no longer open URLs. "Corregir en Woffu" asks the Rust
   side, which opens only the company Woffu address of the stored session.
 
-[Unreleased]: https://github.com/danielbernalo/puntual/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/danielbernalo/puntual/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/danielbernalo/puntual/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/danielbernalo/puntual/releases/tag/v0.1.0
