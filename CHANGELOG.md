@@ -6,6 +6,13 @@ Every release of Puntual, newest first. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- The macOS app is signed with a Developer ID certificate and notarized by
+  Apple, so it opens after dragging it from the dmg to Applications without
+  the "damaged" or "cannot be opened" warnings (issue #25). Windows installers
+  are not code-signed yet.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added

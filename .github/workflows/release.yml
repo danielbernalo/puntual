@@ -65,6 +65,8 @@ jobs:
     name: Build (${{ matrix.name }})
     needs: version
     runs-on: ${{ matrix.platform }}
+    # Signing secrets live only in this environment, which accepts v* tags.
+    environment: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(matrix.name, 'macos') && 'macos-signing' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,12 +94,53 @@ jobs:
       - uses: ./.github/actions/setup-build
         with:
           rust-targets: ${{ matrix.targets }}
+      # Tauri reads these from the job env; an empty APPLE_CERTIFICATE would fail the bundle.
+      - name: Set up macOS signing and notarization
+        if: runner.os == 'macOS' && github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=""
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the macos-signing environment:$missing"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          {
+            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+            echo "APPLE_API_KEY=$APPLE_API_KEY"
+            echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+            echo "APPLE_API_KEY_PATH=$key"
+          } >> "$GITHUB_ENV"
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
         with:
           args: ${{ matrix.args }}
           uploadWorkflowArtifacts: true
           workflowArtifactNamePattern: puntual-[platform]-[arch]-[bundle]
           uploadUpdaterJson: false
+      - name: Check that the app in the dmg is signed and notarized
+        if: runner.os == 'macOS' && github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          TARGET: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          dmg=$(ls "src-tauri/target/$TARGET/release/bundle/dmg/"*.dmg)
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          trap 'hdiutil detach "$mnt"' EXIT
+          app="$mnt/Puntual.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=4 "$app"
 
   assets:
     name: Release assets
@@ -157,7 +200,7 @@ jobs:
           elif [ "$drafts" -eq 1 ]; then
             echo "Reusing the draft release of $TAG."
           else
-            notes="Installers for Linux (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). These builds are not code-signed yet: see \"Install\" in the README for how to open them and how to check SHA256SUMS and the build provenance. Changes are listed in CHANGELOG.md."
+            notes="Installers for Linux (AppImage, deb, rpm), macOS (Apple silicon and Intel) and Windows (msi and setup.exe). The macOS builds are signed and notarized by Apple; the Windows installers are not code-signed yet: see \"Install\" in the README for how to open them and how to check SHA256SUMS and the build provenance. Changes are listed in CHANGELOG.md."
             gh api "repos/$GH_REPO/releases" \
               -f tag_name="$TAG" -f name="Puntual $TAG" -f body="$notes" \
               -F draft=true -F prerelease=false > /dev/null

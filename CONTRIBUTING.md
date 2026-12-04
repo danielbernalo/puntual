@@ -268,7 +268,28 @@ push a new patch version. If the job reports more than one draft for the tag,
 delete the extra drafts on GitHub and re-run it.
 
 Pull requests that change the release setup build the same installers as
-workflow artifacts without creating a release. Builds are not code-signed yet.
+workflow artifacts without creating a release. Those builds are not
+code-signed.
+
+### macOS signing
+
+Tag runs sign the macOS app with a Developer ID Application certificate and
+notarize it with Apple, then check the app inside each dmg with `codesign`,
+`stapler` and `spctl`. The secrets live in the `macos-signing` environment,
+which only accepts `v*` tags, so pull request runs never see them. A tag run
+fails if one is missing:
+
+| Secret | Value |
+|---|---|
+| `APPLE_CERTIFICATE` | The Developer ID Application certificate and its private key as a `.p12`, base64 on one line |
+| `APPLE_CERTIFICATE_PASSWORD` | The `.p12` export password |
+| `APPLE_API_KEY` | Key ID of an App Store Connect team API key with Developer access |
+| `APPLE_API_ISSUER` | Issuer ID shown above that keys table |
+| `APPLE_API_KEY_P8` | Contents of the downloaded `AuthKey_<key id>.p8` file |
+
+Set them with `gh secret set <name> --env macos-signing`. The certificate
+expires after five years; renew it and replace the first two secrets. Windows
+installers are not code-signed yet.
 
 Versions follow [Semantic Versioning](https://semver.org); while Puntual is
 below 1.0, only the latest release is supported.
