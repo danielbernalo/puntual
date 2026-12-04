@@ -60,12 +60,12 @@ Installers are attached to each [GitHub release](https://github.com/danielbernal
 | macOS | `.dmg`: `aarch64` for Apple silicon, `x64` for Intel |
 | Windows | `.msi` or `-setup.exe` |
 
-The builds are **not code-signed yet**, so the system warns you the first time:
-
-- **macOS**: if it says Puntual "is damaged" or "cannot be opened", move it to
-  Applications and run `xattr -dr com.apple.quarantine /Applications/Puntual.app`,
-  or right-click the app, choose **Open** and confirm.
-- **Windows**: SmartScreen shows "Windows protected your PC". Choose
+- **macOS**: the app is signed and notarized by Apple. Drag it to Applications
+  and open it; macOS only asks once to confirm opening an app downloaded from
+  the internet. Releases up to 0.1.0 were not signed: if one says it "is
+  damaged", run `xattr -dr com.apple.quarantine /Applications/Puntual.app`.
+- **Windows**: the installers are **not code-signed yet**. SmartScreen shows
+  "Windows protected your PC". Choose
   **More info** → **Run anyway**.
 - **Linux**: make the AppImage executable (`chmod +x Puntual_*.AppImage`). The tray
   icon needs AppIndicator support; on GNOME install the
