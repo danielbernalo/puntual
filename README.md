@@ -136,6 +136,12 @@ the doctor checklist) come from these MIT-licensed projects:
 [mcp-woffu-server](https://github.com/iflorit/mcp-woffu-server) and
 [woffu-mcp](https://github.com/devidbarreiro/woffu-mcp).
 
+## Support
+
+Puntual is free and open source. If it is useful to you, you can support its development:
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/hletuXGJmn)
+
 ## License
 
 [MIT](LICENSE)
